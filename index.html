@@ -107,15 +107,17 @@ function saveSetup() {
 }
 
 // The only request this page makes to the sheet: POST text/plain JSON, key in the body, never in the URL.
+// Apps Script does not send CORS headers on POST replies, so the browser cannot read the answer.
+// The request is still sent (text/plain, no preflight). The server validates it and refuses bad input.
+// Check the sheet after the first item to confirm rows arrive.
 async function addItem(item) {
   if (!apiBase || !apiKey) throw new Error('This phone is not set up yet.');
-  const res = await fetch(apiBase + '/v1/items', {
+  await fetch(apiBase + '/v1/items', {
     method: 'POST',
+    mode: 'no-cors',
     headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify({ key: apiKey, item: item })
   });
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.error || 'not saved');
   return true;
 }
 
