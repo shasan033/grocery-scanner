@@ -46,7 +46,7 @@
   <label><input type="checkbox" style="width:auto;margin:0" onchange="$('setupKey').type = this.checked ? 'text' : 'password'"> Show key</label>
   <button onclick="saveSettings()">Save</button>
   <button class="sec" onclick="closePanel()">Close</button>
-  <p style="font-size:13px;color:#aaa">Stored only on this phone. This page cannot confirm a save, so check the sheet after the first item.</p>
+  <p style="font-size:13px;color:#aaa">Stored only on this phone. Saving tests the connection first.</p>
 </div>
 
 <script>
@@ -74,28 +74,48 @@ function toast(t, ms) {
 function openPanel() { $('setupUrl').value = apiBase; $('setupKey').value = apiKey; $('panel').style.display = 'block'; }
 function closePanel() { $('panel').style.display = 'none'; }
 
-function saveSettings() {
+async function saveSettings() {
   const base = $('setupUrl').value.trim().replace(/\/$/, '');
   const key = $('setupKey').value.trim();
   if (!base.startsWith('https://script.google.com/') || key.length < 16) {
     toast('Check the link (https://script.google.com/...) and the key (16 characters or more).', 4000);
     return;
   }
+  toast('Testing connection...', 10000);
+  const r = await testConnection(base, key);
+  if (r !== 'ok') { toast(r, 5000); return; }
   localStorage.setItem('apiBase', base);
   localStorage.setItem('apiKey', key);
   apiBase = base; apiKey = key;
   closePanel();
-  toast('Saved on this phone.');
+  toast('Connected. Saved on this phone.');
 }
 
-// Sends one item. Apps Script replies cannot be read from this page yet, so the send is fire-and-forget.
-function sendItem(item) {
-  return fetch(apiBase + '/v1/items', {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ key: apiKey, item: item })
-  });
+// Connection check: a correct key with no item writes nothing.
+async function testConnection(base, key) {
+  try {
+    const res = await fetch(base, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, key: key }) });
+    const data = await res.json();
+    if (data.ok) return 'ok';
+    return data.error === 'forbidden' ? 'Key is wrong.' : 'Server said: ' + (data.error || 'unknown');
+  } catch (e) {
+    return 'Link is wrong or not deployed. Check the link ends in /exec.';
+  }
+}
+
+// Sends one item and reads the reply. Returns { ok: true } or { ok: false, error }.
+async function sendItem(item) {
+  try {
+    const res = await fetch(apiBase, {
+      method: 'POST',
+      mode: 'cors',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ v: 1, key: apiKey, item: item })
+    });
+    return await res.json();
+  } catch (e) {
+    return { ok: false, error: 'no reply' };
+  }
 }
 
 async function startCamera() {
@@ -223,15 +243,15 @@ async function addTarget() {
   if (Date.now() - (lastAdded.get(code) || 0) < COOLDOWN_MS) { toast('Already added: ' + p.name, 2000); return; }
   lastAdded.set(code, Date.now());
   $('addBtn').disabled = true;
-  try {
-    await sendItem({
-      name: p.name, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs', expiry: '',
-      location: $('location').value, nutrition: p.nutrition, notes: ''
-    });
-    toast('Sent: ' + p.name + '. Check the sheet to confirm.', 3000);
-  } catch (e) {
+  const r = await sendItem({
+    name: p.name, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs', expiry: '',
+    location: $('location').value, nutrition: p.nutrition, notes: ''
+  });
+  if (r.ok) {
+    toast('Added: ' + p.name, 2500);
+  } else {
     lastAdded.delete(code);
-    toast('Not sent. Check the connection.', 3000);
+    toast('Not added: ' + (r.error === 'forbidden' ? 'key is wrong' : (r.error || 'no reply')), 4000);
   }
   $('addBtn').disabled = false;
 }
