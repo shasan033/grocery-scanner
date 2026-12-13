@@ -82,14 +82,19 @@ function $(id) { return document.getElementById(id); }
 // Returns { gtin, expiry } where gtin is the EAN/UPC to look up and expiry is yyyy-mm-dd or ''.
 function parseCode(raw) {
   const v = String(raw || '').replace(/^\]d2|^\]C1/, '');
-  const m = v.match(/^01(\d{14})(?:\x1D)?17(\d{6})/);
-  if (!m) return { gtin: v.replace(/\D/g, ''), expiry: '' };
-  const gtin = m[1].charAt(0) === '0' ? m[1].slice(1) : m[1];   // EAN-13 is the GTIN-14 without its leading 0
-  const yy = Number(m[2].slice(0, 2)), mm = Number(m[2].slice(2, 4)), dd = Number(m[2].slice(4, 6));
-  if (mm < 1 || mm > 12) return { gtin: gtin, expiry: '' };
-  const year = 2000 + yy;
-  const day = dd === 0 ? new Date(year, mm, 0).getDate() : dd;   // DD 00 means the last day of the month
-  return { gtin: gtin, expiry: fmtDate(new Date(year, mm - 1, day)) };
+  const m = v.match(/^01(\d{14})(?:\x1D?17(\d{6}))?/);   // GS1: AI 01 (GTIN), optional AI 17 (expiry)
+  const digits = m ? m[1] : v.replace(/\D/g, '');
+  const gtin = digits.length === 14 && digits.charAt(0) === '0' ? digits.slice(1) : digits;   // EAN-13 inside GTIN-14
+  let expiry = '';
+  if (m && m[2]) {
+    const yy = Number(m[2].slice(0, 2)), mm = Number(m[2].slice(2, 4)), dd = Number(m[2].slice(4, 6));
+    if (mm >= 1 && mm <= 12) {
+      const year = 2000 + yy;
+      const day = dd === 0 ? new Date(year, mm, 0).getDate() : dd;   // DD 00 means the last day of the month
+      expiry = fmtDate(new Date(year, mm - 1, day));
+    }
+  }
+  return { gtin: gtin, expiry: expiry };
 }
 
 function fmtDate(d) {
