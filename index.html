@@ -16,6 +16,9 @@
   #hint { text-align: center; font-size: 15px; margin-bottom: 8px; color: #ddd; min-height: 20px; }
   #addBtn { width: 100%; height: 120px; font-size: 24px; border: 0; border-radius: 18px; background: #1a73e8; color: #fff; }
   #addBtn:disabled { background: #555; color: #bbb; }
+  #addBtn.pending { background: #5f6368; color: #fff; }
+  #addBtn.ok { background: #1e8e3e; color: #fff; }
+  #addBtn.fail { background: #c5221f; color: #fff; font-size: 20px; }
   #panel { position: fixed; inset: 0; background: #111; padding: 16px; display: none; overflow: auto; }
   #panel label { font-size: 14px; color: #bbb; }
   #panel input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; margin: 6px 0 12px; border-radius: 6px; border: 1px solid #555; background: #222; color: #fff; }
@@ -49,7 +52,7 @@
   <button class="sec" onclick="testFromPanel()">Test connection</button>
   <button class="sec" onclick="closePanel()">Close</button>
   <p style="font-size:13px;color:#aaa">Stored only on this phone. Saving tests the connection first.</p>
-  <p style="font-size:12px;color:#777">Page version: 2026-12-13 f4 (link normalised)</p>
+  <p style="font-size:12px;color:#777">Page version: 2026-12-13 f5 (button states)</p>
 </div>
 
 <script>
@@ -241,8 +244,7 @@ function updateTarget(found, vw, vh) {
     onTarget(best);
   } else if (target && Date.now() - target.seenAt > 800) {
     target = null;
-    $('addBtn').disabled = true;
-    $('addBtn').textContent = 'Add';
+    renderButton();
     $('hint').textContent = 'Point the camera at a barcode.';
   }
 }
@@ -260,10 +262,36 @@ async function onTarget(code) {
     }
   }
   if (!target || target.code !== code) return;
-  const p = products.get(code), btn = $('addBtn');
-  if (p === 'loading' || p === 'error') { btn.disabled = true; btn.textContent = 'Looking up...'; $('hint').textContent = code; }
-  else if (p === false) { btn.disabled = true; btn.textContent = 'Not in database'; $('hint').textContent = code + ' is not in the database.'; }
-  else { btn.disabled = false; btn.textContent = 'Add: ' + p.name.slice(0, 28); $('hint').textContent = (p.brand ? p.brand + ' · ' : '') + code; }
+  const p = products.get(code);
+  $('hint').textContent = p === false ? code + ' is not in the database.' : (p && p.brand ? p.brand + ' · ' + code : code);
+  renderButton();
+}
+
+// The one Add button. A request state (adding, added, failed) stays on it even if the barcode leaves the view.
+let addState = null;   // { kind: 'pending' | 'ok' | 'fail', text }
+function setAddState(kind, text, ms) {
+  addState = { kind: kind, text: text };
+  renderButton();
+  if (ms) {
+    setTimeout(() => {
+      if (addState && addState.text === text && addState.kind === kind) { addState = null; renderButton(); }
+    }, ms);
+  }
+}
+function renderButton() {
+  const btn = $('addBtn');
+  btn.classList.remove('pending', 'ok', 'fail');
+  if (addState) {
+    btn.classList.add(addState.kind);
+    btn.textContent = addState.text;
+    btn.disabled = false;   // a tap always starts a new add, so the next item can be taken while one saves
+    return;
+  }
+  if (!target) { btn.disabled = true; btn.textContent = 'Add'; return; }
+  const p = products.get(target.code);
+  if (p === undefined || p === 'loading' || p === 'error') { btn.disabled = true; btn.textContent = 'Looking up...'; }
+  else if (p === false) { btn.disabled = true; btn.textContent = 'Not in database'; }
+  else { btn.disabled = false; btn.textContent = 'Add: ' + p.name.slice(0, 28); }
 }
 
 function parseProduct(p, code) {
@@ -284,20 +312,21 @@ async function addTarget() {
   if (!target) return;
   const code = target.code, p = products.get(code);
   if (!p || typeof p !== 'object') return;
-  if (Date.now() - (lastAdded.get(code) || 0) < COOLDOWN_MS) { toast('Already added: ' + p.name, 2000); return; }
+  const label = p.name.slice(0, 26);
+  if (Date.now() - (lastAdded.get(code) || 0) < COOLDOWN_MS) { setAddState('fail', 'Already added: ' + label, 2000); return; }
   lastAdded.set(code, Date.now());
-  $('addBtn').disabled = true;
+  setAddState('pending', 'Adding... ' + label, 0);
   const r = await sendItem({
     name: p.name, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs', expiry: '',
     location: $('location').value, nutrition: p.nutrition, notes: ''
   });
   if (r.ok) {
-    toast('Added: ' + p.name, 2500);
+    setAddState('ok', '\u2713 ' + label, 1000);
   } else {
     lastAdded.delete(code);
-    toast('Not added: ' + (r.error === 'forbidden' ? 'key is wrong' : (r.error || 'no reply')), 4000);
+    const why = r.error === 'forbidden' ? 'Key is wrong' : (r.error === 'no reply' ? 'No connection' : (r.error || 'Not added'));
+    setAddState('fail', '\u2715 ' + why, 4000);
   }
-  $('addBtn').disabled = false;
 }
 
 window.addEventListener('load', () => {
