@@ -2,166 +2,212 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Food scanner</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 0; background: #111; color: #eee; }
-  #cam { width: 100%; max-height: 50vh; background: #000; display: block; object-fit: cover; }
-  .bar { display: flex; gap: 8px; padding: 8px; align-items: center; flex-wrap: wrap; }
-  select, input { font-size: 16px; padding: 8px; border-radius: 6px; border: 1px solid #555; background: #222; color: #eee; box-sizing: border-box; }
-  button { font-size: 16px; padding: 10px 12px; border: 0; border-radius: 8px; background: #1a73e8; color: #fff; }
-  button.secondary { background: #5f6368; }
-  button:disabled { background: #444; }
-  .card { margin: 8px; padding: 10px; border-radius: 8px; background: #222; }
-  .card h3 { margin: 0 0 4px; font-size: 18px; }
-  .small { font-size: 13px; color: #bbb; }
-  .tabs { display: flex; gap: 6px; padding: 8px; }
-  .tabs button { flex: 1; }
-  .hidden { display: none; }
-  .wide { width: 100%; margin-bottom: 6px; }
-  #log { font-size: 14px; color: #9f9; padding: 4px 8px; min-height: 20px; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: system-ui, sans-serif; overflow: hidden; }
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  #ov { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #top { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 8px; align-items: center; padding: 10px; background: linear-gradient(#000a, #0000); }
+  #top select { font-size: 16px; padding: 6px; border-radius: 6px; }
+  #gear { margin-left: auto; font-size: 24px; background: none; border: 0; color: #fff; padding: 4px 10px; }
+  #msg { position: fixed; top: 64px; left: 10px; right: 10px; padding: 10px; border-radius: 8px; background: #000d; font-size: 17px; text-align: center; display: none; }
+  #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; background: linear-gradient(#0000, #000d); }
+  #hint { text-align: center; font-size: 15px; margin-bottom: 8px; color: #ddd; min-height: 20px; }
+  #addBtn { width: 100%; height: 120px; font-size: 24px; border: 0; border-radius: 18px; background: #1a73e8; color: #fff; }
+  #addBtn:disabled { background: #555; color: #bbb; }
+  #panel { position: fixed; inset: 0; background: #111; padding: 16px; display: none; overflow: auto; }
+  #panel label { font-size: 14px; color: #bbb; }
+  #panel input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; margin: 6px 0 12px; border-radius: 6px; border: 1px solid #555; background: #222; color: #fff; }
+  #panel button { font-size: 17px; padding: 12px; border: 0; border-radius: 8px; background: #1a73e8; color: #fff; width: 100%; margin-top: 6px; }
+  #panel .sec { background: #5f6368; }
 </style>
 </head>
 <body>
 
-<div id="setupBox" class="card hidden">
-  <h3>Set up this phone once</h3>
-  <div class="small">Paste the web app link (it ends in /exec) and the key. They stay on this phone only.</div>
-  <input id="setupUrl" class="wide" placeholder="Web app link (ends in /exec)">
-  <input id="setupKey" class="wide" placeholder="Key">
-  <button onclick="saveSetup()">Save</button>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="ov"></canvas>
+
+<div id="top">
+  <select id="location"><option>Fridge</option><option>Freezer</option><option>Pantry</option><option>Other</option></select>
+  <button id="gear" onclick="openPanel()" aria-label="Settings">&#9881;</button>
+</div>
+<div id="msg"></div>
+
+<div id="bottom">
+  <div id="hint">Starting camera...</div>
+  <button id="addBtn" disabled onclick="addTarget()">Add</button>
 </div>
 
-<div class="tabs">
-  <button id="tabScan" onclick="showTab('scan')">Scan</button>
-  <button id="tabPending" class="secondary" onclick="showTab('pending')">To identify</button>
-</div>
-
-<div id="scanPane">
-  <video id="cam" playsinline muted></video>
-  <div class="bar">
-    <button id="startBtn" onclick="startCamera()">Start camera</button>
-    <label class="small">Put in
-      <select id="location"><option>Fridge</option><option>Freezer</option><option>Pantry</option><option>Other</option></select>
-    </label>
-  </div>
-  <div class="bar">
-    <input id="typed" inputmode="numeric" placeholder="Or type barcode" style="flex: 1; min-width: 140px">
-    <button class="secondary" onclick="lookupCode($('typed').value)">Look up</button>
-  </div>
-  <div id="log"></div>
-  <div id="cards"></div>
-</div>
-
-<div id="pendingPane" class="hidden">
-  <div id="pendingList"></div>
-  <div id="pendingForm" class="card hidden">
-    <h3 id="pfTitle"></h3>
-    <input id="pfName" class="wide" placeholder="Product name">
-    <input id="pfBrand" class="wide" placeholder="Brand (optional)">
-    <div class="bar" style="padding:0">
-      <input id="pfQty" type="number" step="any" value="1" style="width: 90px">
-      <select id="pfUnit"><option>pcs</option><option>g</option><option>kg</option><option>ml</option><option>l</option><option>pack</option></select>
-      <select id="pfLocation"><option>Fridge</option><option>Freezer</option><option>Pantry</option><option>Other</option></select>
-      <input id="pfExpiry" type="date">
-    </div>
-    <div class="bar" style="padding:0">
-      <button onclick="savePending()">Save to inventory</button>
-      <button class="secondary" onclick="closePending()">Cancel</button>
-    </div>
-  </div>
+<div id="panel">
+  <h3>Settings</h3>
+  <label>Web app link (ends in /exec)</label><input id="setupUrl">
+  <label>Key</label><input id="setupKey" type="password">
+  <label><input type="checkbox" style="width:auto;margin:0" onchange="$('setupKey').type = this.checked ? 'text' : 'password'"> Show key</label>
+  <button onclick="saveSettings()">Save</button>
+  <button class="sec" onclick="closePanel()">Close</button>
+  <p style="font-size:13px;color:#aaa">Stored only on this phone. This page cannot confirm a save, so check the sheet after the first item.</p>
 </div>
 
 <script>
-// Product lookup is done here, in the browser, against Open Food Facts.
-// The Apps Script API only receives finished items. It never returns anything.
+// Product lookup in the browser (Open Food Facts). The Apps Script API only receives finished items.
 const OFF_URL = 'https://world.openfoodfacts.org/api/v2/product/';
-const PENDING_KEY = 'toIdentify';   // phone-only list of barcodes not yet named
-const SEEN_MS = 8000;               // ignore a barcode seen again within this time
+const COOLDOWN_MS = 5000;   // same barcode cannot be added twice within this time
 
 let apiBase = localStorage.getItem('apiBase') || '';
 let apiKey = localStorage.getItem('apiKey') || '';
-let detector = null, stream = null, pendingBarcode = null;
-const seen = new Map();
+let detector = null, stream = null, track = null;
+let target = null;              // { code, seenAt }
+const products = new Map();     // code -> product | false (not found) | 'loading' | 'error'
+const lastAdded = new Map();    // code -> time added
+const ctx = $('ov').getContext('2d');
 
-const $ = id => document.getElementById(id);
-function log(t) { $('log').textContent = t; }
+function $(id) { return document.getElementById(id); }
 
-window.addEventListener('load', () => {
-  if (!apiBase || !apiKey) $('setupBox').classList.remove('hidden');
-  loadPending();
-});
+function toast(t, ms) {
+  const m = $('msg');
+  m.textContent = t; m.style.display = 'block';
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => { m.style.display = 'none'; }, ms || 2500);
+}
 
-function saveSetup() {
+function openPanel() { $('setupUrl').value = apiBase; $('setupKey').value = apiKey; $('panel').style.display = 'block'; }
+function closePanel() { $('panel').style.display = 'none'; }
+
+function saveSettings() {
   const base = $('setupUrl').value.trim().replace(/\/$/, '');
   const key = $('setupKey').value.trim();
   if (!base.startsWith('https://script.google.com/') || key.length < 16) {
-    log('Check the link (it must start with https://script.google.com/) and the key (16 characters or more).');
+    toast('Check the link (https://script.google.com/...) and the key (16 characters or more).', 4000);
     return;
   }
   localStorage.setItem('apiBase', base);
   localStorage.setItem('apiKey', key);
   apiBase = base; apiKey = key;
-  $('setupBox').classList.add('hidden');
-  log('Saved on this phone.');
+  closePanel();
+  toast('Saved on this phone.');
 }
 
-// The only request this page makes to the sheet: POST text/plain JSON, key in the body, never in the URL.
-// Apps Script does not send CORS headers on POST replies, so the browser cannot read the answer.
-// The request is still sent (text/plain, no preflight). The server validates it and refuses bad input.
-// Check the sheet after the first item to confirm rows arrive.
-async function addItem(item) {
-  if (!apiBase || !apiKey) throw new Error('This phone is not set up yet.');
-  await fetch(apiBase + '/v1/items', {
+// Sends one item. Apps Script replies cannot be read from this page yet, so the send is fire-and-forget.
+function sendItem(item) {
+  return fetch(apiBase + '/v1/items', {
     method: 'POST',
     mode: 'no-cors',
     headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify({ key: apiKey, item: item })
   });
-  return true;
 }
 
 async function startCamera() {
-  if (!('BarcodeDetector' in window)) {
-    log('This browser cannot read barcodes live. Use Chrome on Android, or type the barcode.');
-    return;
-  }
+  if (!('BarcodeDetector' in window)) { $('hint').textContent = 'Live scanning needs Chrome on Android.'; return; }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false
+    });
   } catch (e) {
-    log('Camera blocked: ' + e.name + '. Allow camera access for this site and try again.');
+    $('hint').textContent = 'Camera blocked (' + e.name + '). Allow camera access for this site.';
     return;
   }
   $('cam').srcObject = stream;
-  await $('cam').play();
+  track = stream.getVideoTracks()[0];
+  try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* not supported */ }
   detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-  $('startBtn').disabled = true;
-  log('Point the camera at a barcode.');
-  scanLoop();
+  $('cam').addEventListener('click', tapFocus);
+  $('hint').textContent = 'Point the camera at a barcode. Tap the screen to refocus.';
+  requestAnimationFrame(loop);
 }
 
-async function scanLoop() {
-  while (detector && stream) {
+// Tap the view to focus on that spot, where the phone supports single-shot focus.
+async function tapFocus() {
+  if (!track) return;
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  if (!caps.focusMode || caps.focusMode.indexOf('single-shot') < 0) { toast('This phone cannot refocus from the screen.', 1500); return; }
+  try {
+    await track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
+    setTimeout(() => { track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); }, 2500);
+    toast('Focusing...', 1000);
+  } catch (e) { toast('Refocus failed on this phone.', 1500); }
+}
+
+// Maps a point in the camera image to the screen, for a full-screen video cropped to fill it.
+function mapPoint(x, y, vw, vh) {
+  const W = window.innerWidth, H = window.innerHeight;
+  const s = Math.max(W / vw, H / vh);
+  return [x * s + (W - vw * s) / 2, y * s + (H - vh * s) / 2];
+}
+
+let lastDetect = 0;
+async function loop() {
+  if (!detector || !stream) return;
+  const v = $('cam');
+  if (v.readyState >= 2 && Date.now() - lastDetect > 150) {
+    lastDetect = Date.now();
     try {
-      const codes = await detector.detect($('cam'));
-      for (const c of codes) {
-        const v = c.rawValue;
-        if (Date.now() - (seen.get(v) || 0) > SEEN_MS) {
-          seen.set(v, Date.now());
-          lookupCode(v);
-        }
-      }
+      const found = await detector.detect(v);
+      updateTarget(found, v.videoWidth, v.videoHeight);
     } catch (e) { /* frame not ready */ }
-    await new Promise(r => setTimeout(r, 300));
+  }
+  requestAnimationFrame(loop);
+}
+
+function updateTarget(found, vw, vh) {
+  const c = $('ov');
+  if (c.width !== window.innerWidth || c.height !== window.innerHeight) { c.width = window.innerWidth; c.height = window.innerHeight; }
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // The target is the barcode closest to the centre of the image.
+  let best = null, bestD = Infinity;
+  found.forEach(f => {
+    const b = f.boundingBox;
+    const d = Math.hypot(b.x + b.width / 2 - vw / 2, b.y + b.height / 2 - vh / 2);
+    if (d < bestD) { bestD = d; best = f.rawValue; }
+  });
+
+  // Boxes: green for the target, faint for the rest.
+  found.forEach(f => {
+    const b = f.boundingBox, isT = f.rawValue === best;
+    const p0 = mapPoint(b.x, b.y, vw, vh), p1 = mapPoint(b.x + b.width, b.y + b.height, vw, vh);
+    ctx.lineWidth = isT ? 6 : 2;
+    ctx.strokeStyle = isT ? '#34a853' : 'rgba(255,255,255,0.5)';
+    ctx.strokeRect(p0[0], p0[1], p1[0] - p0[0], p1[1] - p0[1]);
+  });
+
+  if (best) {
+    target = { code: best, seenAt: Date.now() };
+    onTarget(best);
+  } else if (target && Date.now() - target.seenAt > 800) {
+    target = null;
+    $('addBtn').disabled = true;
+    $('addBtn').textContent = 'Add';
+    $('hint').textContent = 'Point the camera at a barcode.';
   }
 }
 
-function parseProduct(p) {
+async function onTarget(code) {
+  if (!products.has(code)) {
+    products.set(code, 'loading');
+    try {
+      const res = await fetch(OFF_URL + code + '.json?fields=product_name,brands,nutriments');
+      const data = await res.json();
+      products.set(code, data.status === 1 && data.product ? parseProduct(data.product, code) : false);
+    } catch (e) {
+      products.set(code, 'error');
+      setTimeout(() => products.delete(code), 3000);   // retry later
+    }
+  }
+  if (!target || target.code !== code) return;
+  const p = products.get(code), btn = $('addBtn');
+  if (p === 'loading' || p === 'error') { btn.disabled = true; btn.textContent = 'Looking up...'; $('hint').textContent = code; }
+  else if (p === false) { btn.disabled = true; btn.textContent = 'Not in database'; $('hint').textContent = code + ' is not in the database.'; }
+  else { btn.disabled = false; btn.textContent = 'Add: ' + p.name.slice(0, 28); $('hint').textContent = (p.brand ? p.brand + ' · ' : '') + code; }
+}
+
+function parseProduct(p, code) {
   const n = p.nutriments || {};
   const r = v => (v == null || v === '' || isNaN(Number(v)) ? null : Math.round(Number(v) * 10) / 10);
   const kcal = n['energy-kcal_100g'] != null ? n['energy-kcal_100g'] : (n['energy_100g'] != null ? n['energy_100g'] / 4.184 : null);
   return {
-    name: p.product_name || '', brand: p.brands || '',
+    code: code, name: p.product_name || code, brand: p.brands || '',
     nutrition: {
       kcal: r(kcal), fat: r(n.fat_100g), satFat: r(n['saturated-fat_100g']), carbs: r(n.carbohydrates_100g),
       sugars: r(n.sugars_100g), fiber: r(n.fiber_100g), protein: r(n.proteins_100g), salt: r(n.salt_100g)
@@ -169,122 +215,31 @@ function parseProduct(p) {
   };
 }
 
-async function lookupCode(code) {
-  code = (code || '').replace(/\D/g, '');
-  if (!code) { log('Enter a barcode number.'); return; }
-  log('Looking up ' + code + '...');
+async function addTarget() {
+  if (!apiBase || !apiKey) { openPanel(); toast('Set the link and key first.', 3000); return; }
+  if (!target) return;
+  const code = target.code, p = products.get(code);
+  if (!p || typeof p !== 'object') return;
+  if (Date.now() - (lastAdded.get(code) || 0) < COOLDOWN_MS) { toast('Already added: ' + p.name, 2000); return; }
+  lastAdded.set(code, Date.now());
+  $('addBtn').disabled = true;
   try {
-    const res = await fetch(OFF_URL + code + '.json?fields=product_name,brands,nutriments');
-    const data = await res.json();
-    if (data.status === 1 && data.product) {
-      showFound(code, parseProduct(data.product));
-      log('');
-    } else {
-      showUnknown(code);
-      log('Not in Open Food Facts.');
-    }
-  } catch (e) { log('Lookup failed. Check the connection.'); }
+    await sendItem({
+      name: p.name, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs', expiry: '',
+      location: $('location').value, nutrition: p.nutrition, notes: ''
+    });
+    toast('Sent: ' + p.name + '. Check the sheet to confirm.', 3000);
+  } catch (e) {
+    lastAdded.delete(code);
+    toast('Not sent. Check the connection.', 3000);
+  }
+  $('addBtn').disabled = false;
 }
 
-function showFound(code, p) {
-  const card = document.createElement('div');
-  card.className = 'card';
-  card.innerHTML = '<h3></h3><div class="small brand"></div><div class="small nut"></div>' +
-    '<div style="margin-top:6px"><button>Add</button></div>';
-  card.querySelector('h3').textContent = p.name || code;
-  card.querySelector('.brand').textContent = p.brand;
-  card.querySelector('.nut').textContent = (p.nutrition.kcal != null ? p.nutrition.kcal + ' kcal' : '') + ' per 100 g';
-  card.querySelector('button').onclick = async ev => {
-    const btn = ev.target;
-    btn.disabled = true;
-    const item = {
-      name: p.name || code, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs',
-      expiry: '', location: $('location').value, nutrition: p.nutrition, notes: ''
-    };
-    try {
-      await addItem(item);
-      removePending(code);
-      log('Added: ' + item.name);
-      card.remove();
-    } catch (e) { btn.disabled = false; log('Not added: ' + e.message); }
-  };
-  $('cards').prepend(card);
-}
-
-function showUnknown(code) {
-  const card = document.createElement('div');
-  card.className = 'card';
-  card.innerHTML = '<h3>Not in the database</h3><div class="small"></div>' +
-    '<div style="margin-top:6px"><button class="secondary">Keep for To identify</button></div>';
-  card.querySelector('.small').textContent = code;
-  card.querySelector('button').onclick = () => {
-    addPending(code);
-    log('Kept for To identify: ' + code);
-    card.remove();
-  };
-  $('cards').prepend(card);
-}
-
-// To identify list: kept on this phone only.
-function pendingList() { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); }
-function savePendingList(list) { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); }
-function addPending(code) {
-  const list = pendingList();
-  if (!list.some(p => p.barcode === code)) list.push({ barcode: code });
-  savePendingList(list);
-}
-function removePending(code) { savePendingList(pendingList().filter(p => p.barcode !== code)); }
-
-function showTab(which) {
-  const scan = which === 'scan';
-  $('scanPane').classList.toggle('hidden', !scan);
-  $('pendingPane').classList.toggle('hidden', scan);
-  $('tabScan').className = scan ? '' : 'secondary';
-  $('tabPending').className = scan ? 'secondary' : '';
-  if (!scan) loadPending();
-}
-
-function loadPending() {
-  const list = pendingList();
-  const box = $('pendingList');
-  box.innerHTML = '';
-  if (!list.length) { box.innerHTML = '<div class="small" style="padding:8px">Nothing waiting on this phone.</div>'; return; }
-  list.forEach(p => {
-    const b = document.createElement('button');
-    b.className = 'secondary wide';
-    b.style.cssText = 'display:block;width:calc(100% - 16px);margin:6px 8px;text-align:left';
-    b.textContent = p.barcode;
-    b.onclick = () => openPending(p.barcode);
-    box.appendChild(b);
-  });
-}
-
-function openPending(code) {
-  pendingBarcode = code;
-  $('pfTitle').textContent = 'Barcode ' + code;
-  $('pfName').value = ''; $('pfBrand').value = ''; $('pfQty').value = '1'; $('pfExpiry').value = '';
-  $('pendingForm').classList.remove('hidden');
-  $('pfName').focus();
-}
-
-function closePending() { pendingBarcode = null; $('pendingForm').classList.add('hidden'); }
-
-async function savePending() {
-  const name = $('pfName').value.trim();
-  if (!name) { log('Type a product name first.'); return; }
-  const item = {
-    name: name, brand: $('pfBrand').value.trim(), barcode: pendingBarcode,
-    quantity: Number($('pfQty').value) || 1, unit: $('pfUnit').value,
-    expiry: $('pfExpiry').value, location: $('pfLocation').value, nutrition: {}, notes: ''
-  };
-  try {
-    await addItem(item);
-    removePending(pendingBarcode);
-    log('Saved: ' + name);
-    closePending();
-    loadPending();
-  } catch (e) { log('Not saved: ' + e.message); }
-}
+window.addEventListener('load', () => {
+  startCamera();
+  if (!apiBase || !apiKey) { openPanel(); toast('Set the link and key first.', 4000); }
+});
 </script>
 </body>
 </html>
