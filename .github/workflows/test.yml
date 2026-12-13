@@ -11,9 +11,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}   # the branch, not the SHA: fetching by SHA failed on this repo
+      # Downloads this commit's archive instead of running git. The git checkout step failed on this repo
+      # with "fatal: mismatched algorithms" and "couldn't find remote ref".
+      - name: Download source
+        run: |
+          curl -sSfL "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/${GITHUB_SHA}" | tar -xz --strip-components=1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
