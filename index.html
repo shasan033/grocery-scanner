@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food scanner</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #111; color: #eee; }
+  #cam { width: 100%; max-height: 50vh; background: #000; display: block; object-fit: cover; }
+  .bar { display: flex; gap: 8px; padding: 8px; align-items: center; flex-wrap: wrap; }
+  select, input { font-size: 16px; padding: 8px; border-radius: 6px; border: 1px solid #555; background: #222; color: #eee; box-sizing: border-box; }
+  button { font-size: 16px; padding: 10px 12px; border: 0; border-radius: 8px; background: #1a73e8; color: #fff; }
+  button.secondary { background: #5f6368; }
+  button:disabled { background: #444; }
+  .card { margin: 8px; padding: 10px; border-radius: 8px; background: #222; }
+  .card h3 { margin: 0 0 4px; font-size: 18px; }
+  .small { font-size: 13px; color: #bbb; }
+  .tabs { display: flex; gap: 6px; padding: 8px; }
+  .tabs button { flex: 1; }
+  .hidden { display: none; }
+  .wide { width: 100%; margin-bottom: 6px; }
+  #log { font-size: 14px; color: #9f9; padding: 4px 8px; min-height: 20px; }
+</style>
+</head>
+<body>
+
+<div id="setupBox" class="card hidden">
+  <h3>Set up this phone once</h3>
+  <div class="small">Paste the web app link (it ends in /exec) and the key. They stay on this phone only.</div>
+  <input id="setupUrl" class="wide" placeholder="Web app link (ends in /exec)">
+  <input id="setupKey" class="wide" placeholder="Key">
+  <button onclick="saveSetup()">Save</button>
+</div>
+
+<div class="tabs">
+  <button id="tabScan" onclick="showTab('scan')">Scan</button>
+  <button id="tabPending" class="secondary" onclick="showTab('pending')">To identify</button>
+</div>
+
+<div id="scanPane">
+  <video id="cam" playsinline muted></video>
+  <div class="bar">
+    <button id="startBtn" onclick="startCamera()">Start camera</button>
+    <label class="small">Put in
+      <select id="location"><option>Fridge</option><option>Freezer</option><option>Pantry</option><option>Other</option></select>
+    </label>
+  </div>
+  <div class="bar">
+    <input id="typed" inputmode="numeric" placeholder="Or type barcode" style="flex: 1; min-width: 140px">
+    <button class="secondary" onclick="lookupCode($('typed').value)">Look up</button>
+  </div>
+  <div id="log"></div>
+  <div id="cards"></div>
+</div>
+
+<div id="pendingPane" class="hidden">
+  <div id="pendingList"></div>
+  <div id="pendingForm" class="card hidden">
+    <h3 id="pfTitle"></h3>
+    <input id="pfName" class="wide" placeholder="Product name">
+    <input id="pfBrand" class="wide" placeholder="Brand (optional)">
+    <div class="bar" style="padding:0">
+      <input id="pfQty" type="number" step="any" value="1" style="width: 90px">
+      <select id="pfUnit"><option>pcs</option><option>g</option><option>kg</option><option>ml</option><option>l</option><option>pack</option></select>
+      <select id="pfLocation"><option>Fridge</option><option>Freezer</option><option>Pantry</option><option>Other</option></select>
+      <input id="pfExpiry" type="date">
+    </div>
+    <div class="bar" style="padding:0">
+      <button onclick="savePending()">Save to inventory</button>
+      <button class="secondary" onclick="closePending()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Product lookup is done here, in the browser, against Open Food Facts.
+// The Apps Script API only receives finished items. It never returns anything.
+const OFF_URL = 'https://world.openfoodfacts.org/api/v2/product/';
+const PENDING_KEY = 'toIdentify';   // phone-only list of barcodes not yet named
+const SEEN_MS = 8000;               // ignore a barcode seen again within this time
+
+let apiBase = localStorage.getItem('apiBase') || '';
+let apiKey = localStorage.getItem('apiKey') || '';
+let detector = null, stream = null, pendingBarcode = null;
+const seen = new Map();
+
+const $ = id => document.getElementById(id);
+function log(t) { $('log').textContent = t; }
+
+window.addEventListener('load', () => {
+  if (!apiBase || !apiKey) $('setupBox').classList.remove('hidden');
+  loadPending();
+});
+
+function saveSetup() {
+  const base = $('setupUrl').value.trim().replace(/\/$/, '');
+  const key = $('setupKey').value.trim();
+  if (!base.startsWith('https://script.google.com/') || key.length < 16) {
+    log('Check the link (it must start with https://script.google.com/) and the key (16 characters or more).');
+    return;
+  }
+  localStorage.setItem('apiBase', base);
+  localStorage.setItem('apiKey', key);
+  apiBase = base; apiKey = key;
+  $('setupBox').classList.add('hidden');
+  log('Saved on this phone.');
+}
+
+// The only request this page makes to the sheet: POST text/plain JSON, key in the body, never in the URL.
+async function addItem(item) {
+  if (!apiBase || !apiKey) throw new Error('This phone is not set up yet.');
+  const res = await fetch(apiBase + '/v1/items', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ key: apiKey, item: item })
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'not saved');
+  return true;
+}
+
+async function startCamera() {
+  if (!('BarcodeDetector' in window)) {
+    log('This browser cannot read barcodes live. Use Chrome on Android, or type the barcode.');
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch (e) {
+    log('Camera blocked: ' + e.name + '. Allow camera access for this site and try again.');
+    return;
+  }
+  $('cam').srcObject = stream;
+  await $('cam').play();
+  detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+  $('startBtn').disabled = true;
+  log('Point the camera at a barcode.');
+  scanLoop();
+}
+
+async function scanLoop() {
+  while (detector && stream) {
+    try {
+      const codes = await detector.detect($('cam'));
+      for (const c of codes) {
+        const v = c.rawValue;
+        if (Date.now() - (seen.get(v) || 0) > SEEN_MS) {
+          seen.set(v, Date.now());
+          lookupCode(v);
+        }
+      }
+    } catch (e) { /* frame not ready */ }
+    await new Promise(r => setTimeout(r, 300));
+  }
+}
+
+function parseProduct(p) {
+  const n = p.nutriments || {};
+  const r = v => (v == null || v === '' || isNaN(Number(v)) ? null : Math.round(Number(v) * 10) / 10);
+  const kcal = n['energy-kcal_100g'] != null ? n['energy-kcal_100g'] : (n['energy_100g'] != null ? n['energy_100g'] / 4.184 : null);
+  return {
+    name: p.product_name || '', brand: p.brands || '',
+    nutrition: {
+      kcal: r(kcal), fat: r(n.fat_100g), satFat: r(n['saturated-fat_100g']), carbs: r(n.carbohydrates_100g),
+      sugars: r(n.sugars_100g), fiber: r(n.fiber_100g), protein: r(n.proteins_100g), salt: r(n.salt_100g)
+    }
+  };
+}
+
+async function lookupCode(code) {
+  code = (code || '').replace(/\D/g, '');
+  if (!code) { log('Enter a barcode number.'); return; }
+  log('Looking up ' + code + '...');
+  try {
+    const res = await fetch(OFF_URL + code + '.json?fields=product_name,brands,nutriments');
+    const data = await res.json();
+    if (data.status === 1 && data.product) {
+      showFound(code, parseProduct(data.product));
+      log('');
+    } else {
+      showUnknown(code);
+      log('Not in Open Food Facts.');
+    }
+  } catch (e) { log('Lookup failed. Check the connection.'); }
+}
+
+function showFound(code, p) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = '<h3></h3><div class="small brand"></div><div class="small nut"></div>' +
+    '<div style="margin-top:6px"><button>Add</button></div>';
+  card.querySelector('h3').textContent = p.name || code;
+  card.querySelector('.brand').textContent = p.brand;
+  card.querySelector('.nut').textContent = (p.nutrition.kcal != null ? p.nutrition.kcal + ' kcal' : '') + ' per 100 g';
+  card.querySelector('button').onclick = async ev => {
+    const btn = ev.target;
+    btn.disabled = true;
+    const item = {
+      name: p.name || code, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs',
+      expiry: '', location: $('location').value, nutrition: p.nutrition, notes: ''
+    };
+    try {
+      await addItem(item);
+      removePending(code);
+      log('Added: ' + item.name);
+      card.remove();
+    } catch (e) { btn.disabled = false; log('Not added: ' + e.message); }
+  };
+  $('cards').prepend(card);
+}
+
+function showUnknown(code) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = '<h3>Not in the database</h3><div class="small"></div>' +
+    '<div style="margin-top:6px"><button class="secondary">Keep for To identify</button></div>';
+  card.querySelector('.small').textContent = code;
+  card.querySelector('button').onclick = () => {
+    addPending(code);
+    log('Kept for To identify: ' + code);
+    card.remove();
+  };
+  $('cards').prepend(card);
+}
+
+// To identify list: kept on this phone only.
+function pendingList() { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); }
+function savePendingList(list) { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); }
+function addPending(code) {
+  const list = pendingList();
+  if (!list.some(p => p.barcode === code)) list.push({ barcode: code });
+  savePendingList(list);
+}
+function removePending(code) { savePendingList(pendingList().filter(p => p.barcode !== code)); }
+
+function showTab(which) {
+  const scan = which === 'scan';
+  $('scanPane').classList.toggle('hidden', !scan);
+  $('pendingPane').classList.toggle('hidden', scan);
+  $('tabScan').className = scan ? '' : 'secondary';
+  $('tabPending').className = scan ? 'secondary' : '';
+  if (!scan) loadPending();
+}
+
+function loadPending() {
+  const list = pendingList();
+  const box = $('pendingList');
+  box.innerHTML = '';
+  if (!list.length) { box.innerHTML = '<div class="small" style="padding:8px">Nothing waiting on this phone.</div>'; return; }
+  list.forEach(p => {
+    const b = document.createElement('button');
+    b.className = 'secondary wide';
+    b.style.cssText = 'display:block;width:calc(100% - 16px);margin:6px 8px;text-align:left';
+    b.textContent = p.barcode;
+    b.onclick = () => openPending(p.barcode);
+    box.appendChild(b);
+  });
+}
+
+function openPending(code) {
+  pendingBarcode = code;
+  $('pfTitle').textContent = 'Barcode ' + code;
+  $('pfName').value = ''; $('pfBrand').value = ''; $('pfQty').value = '1'; $('pfExpiry').value = '';
+  $('pendingForm').classList.remove('hidden');
+  $('pfName').focus();
+}
+
+function closePending() { pendingBarcode = null; $('pendingForm').classList.add('hidden'); }
+
+async function savePending() {
+  const name = $('pfName').value.trim();
+  if (!name) { log('Type a product name first.'); return; }
+  const item = {
+    name: name, brand: $('pfBrand').value.trim(), barcode: pendingBarcode,
+    quantity: Number($('pfQty').value) || 1, unit: $('pfUnit').value,
+    expiry: $('pfExpiry').value, location: $('pfLocation').value, nutrition: {}, notes: ''
+  };
+  try {
+    await addItem(item);
+    removePending(pendingBarcode);
+    log('Saved: ' + name);
+    closePending();
+    loadPending();
+  } catch (e) { log('Not saved: ' + e.message); }
+}
+</script>
+</body>
+</html>
