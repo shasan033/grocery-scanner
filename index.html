@@ -49,7 +49,7 @@
   <button class="sec" onclick="testFromPanel()">Test connection</button>
   <button class="sec" onclick="closePanel()">Close</button>
   <p style="font-size:13px;color:#aaa">Stored only on this phone. Saving tests the connection first.</p>
-  <p style="font-size:12px;color:#777">Page version: 2026-12-13 f2</p>
+  <p style="font-size:12px;color:#777">Page version: 2026-12-13 f3 (credentials omitted)</p>
 </div>
 
 <script>
@@ -118,7 +118,7 @@ async function saveSettings() {
 async function testConnection(base, key) {
   let res;
   try {
-    res = await fetch(base, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, key: key }) });
+    res = await fetch(base, { method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, key: key }) });
   } catch (e) {
     return 'No reply from the link (' + e.message + '). Check it ends in /exec and is the deployed web app.';
   }
@@ -137,6 +137,8 @@ async function sendItem(item) {
     const res = await fetch(apiBase, {
       method: 'POST',
       mode: 'cors',
+      credentials: 'omit',
+      redirect: 'follow',
       headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({ v: 1, key: apiKey, item: item })
     });
