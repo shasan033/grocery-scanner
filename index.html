@@ -49,6 +49,7 @@
   <button class="sec" onclick="testFromPanel()">Test connection</button>
   <button class="sec" onclick="closePanel()">Close</button>
   <p style="font-size:13px;color:#aaa">Stored only on this phone. Saving tests the connection first.</p>
+  <p style="font-size:12px;color:#777">Page version: 2026-12-13 f2</p>
 </div>
 
 <script>
@@ -115,14 +116,19 @@ async function saveSettings() {
 
 // Connection check: a correct key with no item writes nothing.
 async function testConnection(base, key) {
+  let res;
   try {
-    const res = await fetch(base, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, key: key }) });
-    const data = await res.json();
-    if (data.ok) return 'ok';
-    return data.error === 'forbidden' ? 'Key is wrong.' : 'Server said: ' + (data.error || 'unknown');
+    res = await fetch(base, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, key: key }) });
   } catch (e) {
-    return 'Link is wrong or not deployed. Check the link ends in /exec.';
+    return 'No reply from the link (' + e.message + '). Check it ends in /exec and is the deployed web app.';
   }
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch (e) {
+    return 'The link answered, but not with the API (HTTP ' + res.status + '): ' + text.slice(0, 80);
+  }
+  if (data.ok) return 'ok';
+  return data.error === 'forbidden' ? 'Key is wrong.' : 'Server said: ' + (data.error || 'unknown');
 }
 
 // Sends one item and reads the reply. Returns { ok: true } or { ok: false, error }.
