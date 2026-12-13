@@ -19,6 +19,13 @@
   #addBtn.pending { background: #5f6368; color: #fff; }
   #addBtn.ok { background: #1e8e3e; color: #fff; }
   #addBtn.fail { background: #c5221f; color: #fff; font-size: 20px; }
+  #chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 8px; }
+  #chips button { flex: 1 1 28%; min-height: 56px; font-size: 18px; border: 0; border-radius: 12px; background: #3c4043; color: #fff; }
+  #chips button.code { background: #1e8e3e; }
+  #chips button.cancel { background: #5f6368; }
+  #chips .title { flex: 1 1 100%; text-align: center; font-size: 16px; color: #ddd; }
+  #pickDate { flex: 1 1 100%; font-size: 18px; padding: 10px; border-radius: 10px; }
+  .hidden { display: none !important; }
   #panel { position: fixed; inset: 0; background: #111; padding: 16px; display: none; overflow: auto; }
   #panel label { font-size: 14px; color: #bbb; }
   #panel input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; margin: 6px 0 12px; border-radius: 6px; border: 1px solid #555; background: #222; color: #fff; }
@@ -39,6 +46,7 @@
 
 <div id="bottom">
   <div id="hint">Starting camera...</div>
+  <div id="chips" class="hidden"></div>
   <button id="addBtn" disabled onclick="addTarget()">Add</button>
 </div>
 
@@ -52,7 +60,7 @@
   <button class="sec" onclick="testFromPanel()">Test connection</button>
   <button class="sec" onclick="closePanel()">Close</button>
   <p style="font-size:13px;color:#aaa">Stored only on this phone. Saving tests the connection first.</p>
-  <p style="font-size:12px;color:#777">Page version: 2026-12-13 f5 (button states)</p>
+  <p style="font-size:12px;color:#777">Page version: 2026-12-13 f6 (expiry chips)</p>
 </div>
 
 <script>
@@ -69,6 +77,34 @@ const lastAdded = new Map();    // code -> time added
 const ctx = $('ov').getContext('2d');
 
 function $(id) { return document.getElementById(id); }
+
+// Reads a scanned value. A GS1 DataMatrix gives the GTIN (AI 01) and, when present, the expiry (AI 17, YYMMDD).
+// Returns { gtin, expiry } where gtin is the EAN/UPC to look up and expiry is yyyy-mm-dd or ''.
+function parseCode(raw) {
+  const v = String(raw || '').replace(/^\]d2|^\]C1/, '');
+  const m = v.match(/^01(\d{14})(?:\x1D)?17(\d{6})/);
+  if (!m) return { gtin: v.replace(/\D/g, ''), expiry: '' };
+  const gtin = m[1].charAt(0) === '0' ? m[1].slice(1) : m[1];   // EAN-13 is the GTIN-14 without its leading 0
+  const yy = Number(m[2].slice(0, 2)), mm = Number(m[2].slice(2, 4)), dd = Number(m[2].slice(4, 6));
+  if (mm < 1 || mm > 12) return { gtin: gtin, expiry: '' };
+  const year = 2000 + yy;
+  const day = dd === 0 ? new Date(year, mm, 0).getDate() : dd;   // DD 00 means the last day of the month
+  return { gtin: gtin, expiry: fmtDate(new Date(year, mm - 1, day)) };
+}
+
+function fmtDate(d) {
+  const pad = n => (n < 10 ? '0' : '') + n;
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+
+// Today plus the given amount, in local time.
+function plusDate(months, years, days) {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + years);
+  d.setMonth(d.getMonth() + months);
+  d.setDate(d.getDate() + days);
+  return fmtDate(d);
+}
 
 function toast(t, ms) {
   const m = $('msg');
@@ -178,7 +214,7 @@ async function startCamera() {
   $('cam').srcObject = stream;
   track = stream.getVideoTracks()[0];
   try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* not supported */ }
-  detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+  detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'data_matrix'] });
   $('cam').addEventListener('click', tapFocus);
   $('hint').textContent = 'Point the camera at a barcode. Tap the screen to refocus.';
   requestAnimationFrame(loop);
@@ -223,16 +259,18 @@ function updateTarget(found, vw, vh) {
   ctx.clearRect(0, 0, c.width, c.height);
 
   // The target is the barcode closest to the centre of the image.
-  let best = null, bestD = Infinity;
+  let best = null, bestD = Infinity, bestExpiry = '';
   found.forEach(f => {
     const b = f.boundingBox;
     const d = Math.hypot(b.x + b.width / 2 - vw / 2, b.y + b.height / 2 - vh / 2);
-    if (d < bestD) { bestD = d; best = f.rawValue; }
+    if (d < bestD) { bestD = d; best = parseCode(f.rawValue); }
   });
+  const bestRaw = best ? best.gtin : null;
+  if (best) bestExpiry = best.expiry;
 
   // Boxes: green for the target, faint for the rest.
   found.forEach(f => {
-    const b = f.boundingBox, isT = f.rawValue === best;
+    const b = f.boundingBox, isT = bestRaw !== null && parseCode(f.rawValue).gtin === bestRaw;
     const p0 = mapPoint(b.x, b.y, vw, vh), p1 = mapPoint(b.x + b.width, b.y + b.height, vw, vh);
     ctx.lineWidth = isT ? 6 : 2;
     ctx.strokeStyle = isT ? '#34a853' : 'rgba(255,255,255,0.5)';
@@ -240,8 +278,8 @@ function updateTarget(found, vw, vh) {
   });
 
   if (best) {
-    target = { code: best, seenAt: Date.now() };
-    onTarget(best);
+    target = { code: bestRaw, expiry: bestExpiry, seenAt: Date.now() };
+    onTarget(bestRaw);
   } else if (target && Date.now() - target.seenAt > 800) {
     target = null;
     renderButton();
@@ -281,6 +319,7 @@ function setAddState(kind, text, ms) {
 function renderButton() {
   const btn = $('addBtn');
   btn.classList.remove('pending', 'ok', 'fail');
+  if (chooser) { btn.disabled = true; btn.textContent = 'Choose a date above'; return; }
   if (addState) {
     btn.classList.add(addState.kind);
     btn.textContent = addState.text;
@@ -307,17 +346,72 @@ function parseProduct(p, code) {
   };
 }
 
-async function addTarget() {
+// Step 1: Add opens the expiry chooser for the targeted product.
+function addTarget() {
   if (!apiBase || !apiKey) { openPanel(); toast('Set the link and key first.', 3000); return; }
   if (!target) return;
   const code = target.code, p = products.get(code);
   if (!p || typeof p !== 'object') return;
   const label = p.name.slice(0, 26);
   if (Date.now() - (lastAdded.get(code) || 0) < COOLDOWN_MS) { setAddState('fail', 'Already added: ' + label, 2000); return; }
+  openChooser(code, p, target.expiry || '');
+}
+
+// Step 2: one row of large chips. The chosen date is sent with the item.
+let chooser = null;   // { code, product, expiry }
+function openChooser(code, p, codeExpiry) {
+  chooser = { code: code, product: p, codeExpiry: codeExpiry };
+  const box = $('chips');
+  box.innerHTML = '';
+  const title = document.createElement('div');
+  title.className = 'title';
+  title.textContent = 'Best before? ' + p.name.slice(0, 30);
+  box.appendChild(title);
+  if (codeExpiry) box.appendChild(chip('From code: ' + codeExpiry, 'code', () => sendChosen(codeExpiry)));
+  [['+3 days', 0, 0, 3], ['+1 week', 0, 0, 7], ['+2 weeks', 0, 0, 14], ['+1 month', 1, 0, 0],
+   ['+3 months', 3, 0, 0], ['+6 months', 6, 0, 0], ['+1 year', 0, 1, 0]].forEach(([t, m, y, d]) => {
+    box.appendChild(chip(t, '', () => sendChosen(plusDate(m, y, d))));
+  });
+  box.appendChild(chip('No date', '', () => sendChosen('')));
+  box.appendChild(chip('Pick date', '', () => { $('pickDate').classList.remove('hidden'); $('pickDate').showPicker ? $('pickDate').showPicker() : $('pickDate').focus(); }));
+  const pick = document.createElement('input');
+  pick.type = 'date'; pick.id = 'pickDate'; pick.className = 'hidden';
+  pick.onchange = () => { if (pick.value) sendChosen(pick.value); };
+  box.appendChild(pick);
+  box.appendChild(chip('Cancel', 'cancel', closeChooser));
+  box.classList.remove('hidden');
+  $('addBtn').disabled = true;
+  $('addBtn').textContent = 'Choose a date above';
+}
+
+function chip(text, cls, fn) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  if (cls) b.className = cls;
+  b.onclick = fn;
+  return b;
+}
+
+function closeChooser() {
+  chooser = null;
+  $('chips').classList.add('hidden');
+  renderButton();
+}
+
+function sendChosen(expiry) {
+  if (!chooser) return;
+  const c = chooser;
+  closeChooser();
+  doAdd(c.code, c.product, expiry);
+}
+
+// Step 3: send the item with its expiry, and show the result on the button.
+async function doAdd(code, p, expiry) {
+  const label = p.name.slice(0, 26);
   lastAdded.set(code, Date.now());
   setAddState('pending', 'Adding... ' + label, 0);
   const r = await sendItem({
-    name: p.name, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs', expiry: '',
+    name: p.name, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs', expiry: expiry,
     location: $('location').value, nutrition: p.nutrition, notes: ''
   });
   if (r.ok) {
