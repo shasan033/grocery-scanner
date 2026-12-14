@@ -1,0 +1,18 @@
+specification {
+  element person {
+    style { shape person }
+  }
+  element softwareSystem
+  element externalSystem {
+    style { color muted }
+  }
+  element container
+  element datastore {
+    style { shape storage }
+  }
+  element component
+  element componentPlanned {
+    style { color secondary; border dashed }
+  }
+  relationship uses
+}
