@@ -7,16 +7,16 @@ Live page: https://shasan033.github.io/grocery-scanner/
 
 ## Layout
 
-TypeScript with esbuild. No framework. `src/main.ts` is the composition root: it creates the real dependencies and passes them into classes.
+TypeScript with esbuild. No framework. The code is organised as four bounded contexts, with a pure domain and an application layer in each. `src/main.ts` is the composition root: it builds the adapters and hands them to the contexts.
 
-- `src/scanner/` the `Scanner` class reads barcodes from the camera. `TargetTracker` (pure) decides which barcode is the target. No network calls.
-- `src/products/` `ProductLookup` looks up products (Open Food Facts) and remembers the answers. The source and the retry timer are injected.
-- `src/settings/` `ConnectionSettings` and `SettingsPanel`. `LocalStorageStore` is the only code that touches localStorage.
-- `src/sheet-api/` `SheetApi` sends items to the Apps Script API. The network is an injected `Transport`. The only code that talks to the sheet.
-- `src/ui/` the Add button, the expiry chooser and the toast. Never imports `sheet-api`.
-- `src/lib/` shared helpers (dates, DOM lookup).
+- `src/catalog/` turns a barcode into a product (Open Food Facts). `ProductCatalog` caches answers and retries failed lookups. Domain: `Product`, `Nutrition`.
+- `src/capture/` reads barcodes from the camera and picks the target. Domain: GS1 parsing, target choice, `TargetTracker`. Application: `ScanSession`.
+- `src/inventory/` adds an item to the sheet and checks the connection. Domain: `ItemDraft`, the sheet row, expiry options. Application: `Inventory`.
+- `src/access/` the saved link and key, and their validation. Application: `ConnectionSettings`.
+- `src/shared/` pure date helpers. Imports nothing else.
+- `src/adapters/` the only code that touches the browser, the network or the page: camera, barcode detector, canvas, timers, `fetch`, localStorage, and the DOM widgets. Each adapter implements a port declared by a context.
 
-Each feature folder's `index.ts` is its only public entry point. Results are discriminated unions such as `{ ok: true }` or `{ ok: false, reason }`.
+Each context has `domain/` (pure), `application/` (use cases and ports) and an `index.ts`, its only public entry point. Contexts never import each other. Results are discriminated unions such as `{ ok: true }` or `{ ok: false, reason }`.
 
 ## Scripts
 
@@ -33,15 +33,14 @@ npm run verify              # all of the above
 
 ## Architecture
 
-`architecture/` holds the architecture as LikeC4 models: the context, the containers, and the components of the scanner page. The planned adapters layer is marked `componentPlanned`. `npm run drift` fails when the model and the imports disagree:
+`architecture/` holds the architecture as LikeC4 models: the context, the containers, and the components of the scanner page. `npm run drift` fails when the model and the imports disagree:
 
-- a relation in the model that the code doesn't have (planned elements excepted),
-- an import between folders that the model doesn't show,
-- a planned element that now exists in `src/` but is still marked planned.
+- a relation in the model that the code doesn't have,
+- an import between folders that the model doesn't show.
 
 Pages serves the interactive site at `/grocery-scanner/architecture/`.
 
-The import rules live in `.dependency-cruiser.cjs`. They are generated from the list of feature folders. `tests/globals.test.ts` covers what dependency-cruiser can't see: browser globals such as `localStorage` and `fetch`.
+The import rules live in `.dependency-cruiser.cjs`: contexts stay isolated, the domain is innermost, packages and browser code stay in adapters, and `main.ts` and the adapters use contexts only through their `index.ts`. `tests/globals.test.ts` covers what dependency-cruiser can't see: browser globals and timers in the pure layers.
 
 ## Workflow
 

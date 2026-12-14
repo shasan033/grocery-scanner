@@ -1,7 +1,6 @@
 // Checks what dependency-cruiser can't see: which browser globals each file uses.
-//   1. Pure modules use no browser globals at all.
-//   2. Only settings/storage.ts uses localStorage.
-//   3. Only the two network modules call fetch.
+//   1. Contexts and shared/ use no browser globals and no timers. They get them through ports.
+//   2. Only one adapter may use each API: localStorage, fetch, BarcodeDetector.
 // Import rules are in .dependency-cruiser.cjs. Run from the repository root (npm test does).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,27 +17,47 @@ function walk(dir: string): string[] {
   });
 }
 
-const files = walk(root).map(abs => ({ rel: relative(root, abs).split(sep).join('/'), src: readFileSync(abs, 'utf8') }));
+// Source with comments removed, so a word in a comment does not count as a use.
+function code(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+}
 
-const PURE = [
-  'lib/dates.ts', 'scanner/gs1.ts', 'scanner/target.ts', 'scanner/tracker.ts', 'products/parse.ts',
-  'settings/url.ts', 'settings/credentials.ts', 'sheet-api/payload.ts', 'ui/expiry-options.ts'
-];
+const files = walk(root).map(abs => ({
+  rel: relative(root, abs).split(sep).join('/'),
+  src: code(readFileSync(abs, 'utf8'))
+}));
 
-test('pure modules use no browser globals', () => {
+const BROWSER = /\b(window|document|localStorage|sessionStorage|fetch|navigator|BarcodeDetector|requestAnimationFrame|setTimeout|setInterval|clearTimeout|performance)\b|\bDate\.now\(/;
+const PURE_LAYER = /^(catalog|capture|inventory|access)\/(domain|application)\/|^shared\//;
+
+test('contexts and shared use no browser globals and no timers', () => {
+  const violations = files.filter(f => PURE_LAYER.test(f.rel) && BROWSER.test(f.src)).map(f => f.rel);
+  assert.deepEqual(violations, []);
+});
+
+test('only the adapters and main.ts touch the browser at all', () => {
   const violations = files
-    .filter(f => PURE.includes(f.rel) && /\b(window|document|localStorage|fetch|navigator)\b/.test(f.src))
+    .filter(f => !PURE_LAYER.test(f.rel) && !f.rel.startsWith('adapters/') && f.rel !== 'main.ts' && BROWSER.test(f.src))
     .map(f => f.rel);
   assert.deepEqual(violations, []);
 });
 
-test('only settings/storage.ts uses localStorage, and only two modules call fetch', () => {
-  const storageOk = new Set(['settings/storage.ts']);
-  const fetchOk = new Set(['sheet-api/client.ts', 'products/openfoodfacts.ts']);
+test('each browser API has one adapter that owns it', () => {
+  const owners: Record<string, string> = {
+    localStorage: 'adapters/local-storage.ts',
+    BarcodeDetector: 'adapters/barcode-reader.ts',
+  };
   const violations: string[] = [];
   for (const f of files) {
-    if (/\blocalStorage\b/.test(f.src) && !storageOk.has(f.rel)) violations.push(`${f.rel} uses localStorage`);
-    if (/\bfetch\(/.test(f.src) && !fetchOk.has(f.rel)) violations.push(`${f.rel} calls fetch`);
+    for (const [api, owner] of Object.entries(owners)) {
+      if (new RegExp('\\b' + api + '\\b').test(f.src) && f.rel !== owner) violations.push(`${f.rel} uses ${api}`);
+    }
   }
+  assert.deepEqual(violations, []);
+});
+
+test('only the two network adapters call fetch', () => {
+  const fetchOk = new Set(['adapters/open-food-facts.ts', 'adapters/sheet-gateway.ts']);
+  const violations = files.filter(f => /\bfetch\(/.test(f.src) && !fetchOk.has(f.rel)).map(f => `${f.rel} calls fetch`);
   assert.deepEqual(violations, []);
 });

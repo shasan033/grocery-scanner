@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtDate, plusDate } from '../src/lib/dates.js';
-import { chipOptions } from '../src/ui/expiry-options.js';
+import { fmtDate, plusDate } from '../src/shared/dates.js';
+import { chipOptions } from '../src/inventory/index.js';
 
 test('fmtDate writes yyyy-mm-dd with zero padding', () => {
   assert.equal(fmtDate(new Date(2026, 4, 9)), '2026-05-09');

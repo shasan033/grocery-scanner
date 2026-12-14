@@ -3,14 +3,13 @@ model {
 
   inventory = softwareSystem 'Grocery inventory' {
     scanner = container 'Scanner page' 'TypeScript bundle served by GitHub Pages. Reads barcodes, looks up products, sends items.' {
-      main = component 'main.ts' 'Composition root. The only file that crosses feature folders.'
-      scannerFolder = component 'scanner' 'Reads barcodes from the camera. Target tracking. No network.'
-      productsFolder = component 'products' 'Product lookup and cache. Open Food Facts data shapes stay inside.'
-      settingsFolder = component 'settings' 'Saved link and key on this phone, and the settings panel.'
-      sheetApi = component 'sheet-api' 'Sends items to the Apps Script API. Typed results.'
-      uiFolder = component 'ui' 'Add button, expiry chooser, toast. Never touches the sheet.'
-      libFolder = component 'lib' 'Date and DOM helpers shared by the folders.'
-      adapters = componentPlanned 'adapters/' 'PLANNED. The only place that touches fetch, localStorage, navigator, BarcodeDetector, document and npm packages.'
+      main = component 'main.ts' 'Composition root. Builds the adapters and hands them to the contexts. The only file that imports more than one context.'
+      catalogCtx = component 'catalog' 'Bounded context. Barcode to product, with a cache and retry. Domain: Product, Nutrition.'
+      captureCtx = component 'capture' 'Bounded context. Reads barcodes from the camera, picks the target, tracks it. Domain: GS1 parsing, target, tracker.'
+      inventoryCtx = component 'inventory' 'Bounded context. Adds an item to the sheet and checks the connection. Domain: ItemDraft, record, expiry options.'
+      accessCtx = component 'access' 'Bounded context. The saved link and key, and their validation. Domain: link, credentials.'
+      sharedKernel = component 'shared' 'Pure date helpers used by capture and inventory. Imports nothing else.'
+      adapters = component 'adapters' 'Everything that touches the browser, the network or the page: camera, barcode detector, canvas, timers, fetch, localStorage, DOM widgets. Implements the ports.'
     }
     api = container 'Apps Script API' 'Write-only web app. Checks the key, validates the item, appends one row.' {
       style { color secondary }
@@ -25,17 +24,15 @@ model {
   inventory.scanner -> inventory.api 'Sends one item with the key (HTTPS POST, text/plain)'
   inventory.api -> inventory.sheet 'Appends a row'
 
-  inventory.scanner.main -> inventory.scanner.libFolder 'uses DOM and date helpers'
-  inventory.scanner.main -> inventory.scanner.scannerFolder 'wires'
-  inventory.scanner.main -> inventory.scanner.productsFolder 'wires'
-  inventory.scanner.main -> inventory.scanner.settingsFolder 'wires'
-  inventory.scanner.main -> inventory.scanner.sheetApi 'wires'
-  inventory.scanner.main -> inventory.scanner.uiFolder 'wires'
-  inventory.scanner.scannerFolder -> inventory.scanner.libFolder 'uses dates'
-  inventory.scanner.settingsFolder -> inventory.scanner.libFolder 'uses DOM helper'
-  inventory.scanner.uiFolder -> inventory.scanner.libFolder 'uses dates'
-  inventory.scanner.adapters -> inventory.scanner.productsFolder 'implements ProductSource'
-  inventory.scanner.adapters -> inventory.scanner.sheetApi 'implements Transport'
-  inventory.scanner.adapters -> inventory.scanner.settingsFolder 'implements CredentialStore'
-  inventory.scanner.adapters -> inventory.scanner.scannerFolder 'implements CameraSource'
+  inventory.scanner.main -> inventory.scanner.catalogCtx 'wires'
+  inventory.scanner.main -> inventory.scanner.captureCtx 'wires'
+  inventory.scanner.main -> inventory.scanner.inventoryCtx 'wires'
+  inventory.scanner.main -> inventory.scanner.accessCtx 'wires'
+  inventory.scanner.main -> inventory.scanner.adapters 'wires'
+  inventory.scanner.captureCtx -> inventory.scanner.sharedKernel 'uses dates'
+  inventory.scanner.inventoryCtx -> inventory.scanner.sharedKernel 'uses dates'
+  inventory.scanner.adapters -> inventory.scanner.captureCtx 'implements Camera, BarcodeReader, ScanView, FrameClock'
+  inventory.scanner.adapters -> inventory.scanner.catalogCtx 'implements ProductSource, Scheduler'
+  inventory.scanner.adapters -> inventory.scanner.inventoryCtx 'implements SheetGateway; reuses the expiry options'
+  inventory.scanner.adapters -> inventory.scanner.accessCtx 'implements CredentialStore; validates the link'
 }

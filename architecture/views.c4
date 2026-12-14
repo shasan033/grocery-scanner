@@ -14,8 +14,8 @@ views {
     include *
   }
 
-  view focusSheetApi of inventory.scanner {
-    title 'Focus: sheet-api and its neighbours'
-    include inventory.scanner.sheetApi, inventory.scanner.main, inventory.scanner.adapters, inventory.scanner.libFolder
+  view focusInventory of inventory.scanner {
+    title 'Focus: inventory and its neighbours'
+    include inventory.scanner.inventoryCtx, inventory.scanner.main, inventory.scanner.adapters, inventory.scanner.sharedKernel
   }
 }

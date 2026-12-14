@@ -1,25 +1,27 @@
-// Composition root: creates the real dependencies and connects the feature folders.
-// Only this file imports from more than one feature folder, and only through their index.ts files.
-import { Scanner, createBarcodeDetector, openCamera } from './scanner/index.js';
-import type { SeenTarget } from './scanner/index.js';
-import { createOpenFoodFactsLookup } from './products/index.js';
-import { ConnectionSettings, LocalStorageStore, SettingsPanel } from './settings/index.js';
-import { FetchTransport, SheetApi } from './sheet-api/index.js';
-import type { ItemPayload } from './sheet-api/index.js';
-import { AddButton, ExpiryChips, Toast } from './ui/index.js';
-import { byId } from './lib/dom.js';
-import type { Product } from './products/index.js';
+// Composition root: builds the real adapters, hands them to the contexts, and runs the page.
+// The only file that imports from more than one context, and it does so through their index.ts files.
+import { ScanSession } from './capture/index.js';
+import type { SeenTarget } from './capture/index.js';
+import { ProductCatalog } from './catalog/index.js';
+import type { Product } from './catalog/index.js';
+import { ConnectionSettings } from './access/index.js';
+import { Inventory } from './inventory/index.js';
+import type { AddResult } from './inventory/index.js';
+import {
+  AddButton, BrowserCamera, BrowserClock, CanvasScanView, ExpiryChips, LocalStorageStore, OpenFoodFactsSource,
+  SettingsPanel, SheetApiGateway, Toast, byId, createBarcodeReader
+} from './adapters/index.js';
 
 const COOLDOWN_MS = 5000;   // the same barcode cannot be added twice within this time
 
+const clock = new BrowserClock();
+const settings = new ConnectionSettings(new LocalStorageStore());
+const inventory = new Inventory(settings, new SheetApiGateway());
+const catalog = new ProductCatalog(new OpenFoodFactsSource(), clock, 3000);
 const toast = new Toast(byId('msg'));
-const store = new LocalStorageStore();
-const settings = new ConnectionSettings(store);
-const sheet = new SheetApi(settings, new FetchTransport());
-const products = createOpenFoodFactsLookup();
 const panel = new SettingsPanel(byId('panel'), {
-  store: store,
-  testConnection: c => sheet.testConnection(c)
+  settings: settings,
+  testConnection: c => inventory.testConnection(c)
 });
 const button = new AddButton(byId<HTMLButtonElement>('addBtn'), () => addTarget());
 const chips = new ExpiryChips(byId('chips'), { onChoose: chosen, onCancel: closeChooser });
@@ -35,7 +37,7 @@ byId('gear').addEventListener('click', () => panel.open());
 // Scanner callbacks.
 function onTargetSeen(t: SeenTarget): void {
   target = t;
-  void products.lookup(t.code).then(() => {
+  void catalog.lookup(t.code).then(() => {
     if (target && target.code === t.code) refreshTarget();
   });
   refreshTarget();
@@ -50,8 +52,8 @@ function onLost(): void {
 // Shows the target on the button and in the hint, from the product lookup state.
 function refreshTarget(): void {
   if (!target) { button.setTarget({ enabled: false, text: 'Add' }); return; }
-  const st = products.status(target.code);
-  const p = products.product(target.code);
+  const st = catalog.status(target.code);
+  const p = catalog.product(target.code);
   if (st === 'found' && p) {
     button.setTarget({ enabled: true, text: 'Add: ' + p.name.slice(0, 28) });
     setHint(p.brand ? p.brand + ' · ' + target.code : target.code);
@@ -69,7 +71,7 @@ function addTarget(): void {
   if (!settings.get()) { panel.open(); toast.show('Set the link and key first.', 3000); return; }
   if (!target) return;
   const code = target.code;
-  const p = products.product(code);
+  const p = catalog.product(code);
   if (!p) return;
   const label = p.name.slice(0, 26);
   if (Date.now() - (lastAdded.get(code) ?? 0) < COOLDOWN_MS) {
@@ -104,11 +106,10 @@ async function doAdd(code: string, p: Product, expiry: string): Promise<void> {
   const label = p.name.slice(0, 26);
   lastAdded.set(code, Date.now());
   button.flash('pending', 'Adding... ' + label, 0);
-  const item: ItemPayload = {
-    name: p.name, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs', expiry: expiry,
-    location: location.value, nutrition: p.nutrition, notes: ''
-  };
-  const r = await sheet.addItem(item);
+  const r: AddResult = await inventory.add({
+    name: p.name, brand: p.brand, barcode: code, nutrition: p.nutrition,
+    expiry: expiry, location: location.value
+  });
   if (r.ok) {
     button.flash('ok', '✓ ' + label, 1000);
     return;
@@ -124,19 +125,18 @@ function failText(r: { reason: string; detail?: string }): string {
   return r.detail || 'Not added';
 }
 
-const scanner = new Scanner({
-  video: byId<HTMLVideoElement>('cam'),
-  canvas: byId<HTMLCanvasElement>('ov'),
-  detector: createBarcodeDetector(),
-  openCamera: openCamera,
-  now: () => Date.now(),
-  requestFrame: cb => { requestAnimationFrame(() => cb()); }
+const video = byId<HTMLVideoElement>('cam');
+const scan = new ScanSession({
+  camera: new BrowserCamera(video),
+  reader: createBarcodeReader(video),
+  view: new CanvasScanView(byId<HTMLCanvasElement>('ov')),
+  clock: clock
 }, {
   onTarget: onTargetSeen,
   onLost: onLost,
   onStatus: setHint,
   onMessage: (text, ms) => toast.show(text, ms)
 });
-void scanner.start();
+void scan.start();
 
 if (!settings.get()) { panel.open(); toast.show('Set the link and key first.', 4000); }
