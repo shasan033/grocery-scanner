@@ -11,8 +11,5 @@ specification {
     style { shape storage }
   }
   element component
-  element componentPlanned {
-    style { color secondary; border dashed }
-  }
   relationship uses
 }

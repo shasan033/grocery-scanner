@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TargetTracker } from '../src/scanner/tracker.js';
+import { TargetTracker } from '../src/capture/domain/tracker.js';
 
 test('a seen target is reported, then lost only after the grace period', () => {
   const t = new TargetTracker(800);

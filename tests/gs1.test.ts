@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCode } from '../src/scanner/gs1.js';
-import { pickTarget } from '../src/scanner/target.js';
+import { parseCode } from '../src/capture/domain/gs1.js';
+import { pickTarget } from '../src/capture/domain/target.js';
 
 test('plain EAN-13 is returned as is, with no expiry', () => {
   assert.deepEqual(parseCode('5012345678905'), { gtin: '5012345678905', expiry: '' });
