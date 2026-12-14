@@ -7,21 +7,29 @@ Live page: https://shasan033.github.io/grocery-scanner/
 
 ## Layout
 
-Plain ES modules, no build step. `index.html` loads `js/main.js`, which only wires the feature folders together.
+TypeScript with esbuild. No framework. `src/main.ts` is the composition root: it creates the real dependencies and passes them into classes.
 
-- `js/scanner/` reads barcodes from the camera. No network calls.
-- `js/products/` looks up products (Open Food Facts) and remembers the answers.
-- `js/settings/` owns the saved link and key on this phone, and the settings panel.
-- `js/sheet-api/` sends items to the Apps Script API. The only code that talks to the sheet.
-- `js/ui/` the Add button, the expiry chooser and the toast. Never imports `sheet-api`.
-- `js/lib/` small shared date helpers.
+- `src/scanner/` the `Scanner` class reads barcodes from the camera. `TargetTracker` (pure) decides which barcode is the target. No network calls.
+- `src/products/` `ProductLookup` looks up products (Open Food Facts) and remembers the answers. The source and the retry timer are injected.
+- `src/settings/` `ConnectionSettings` and `SettingsPanel`. `LocalStorageStore` is the only code that touches localStorage.
+- `src/sheet-api/` `SheetApi` sends items to the Apps Script API. The network is an injected `Transport`. The only code that talks to the sheet.
+- `src/ui/` the Add button, the expiry chooser and the toast. Never imports `sheet-api`.
+- `src/lib/` shared helpers (dates, DOM lookup).
 
-Each feature folder's `index.js` is its only public entry point. Functions return outcome objects such as `{ ok: true }` or `{ ok: false, reason }`.
+Each feature folder's `index.ts` is its only public entry point. Results are discriminated unions such as `{ ok: true }` or `{ ok: false, reason }`.
 
-## Tests
+## Scripts
 
 ```
-node --test
+npm ci
+npm run typecheck   # tsc --noEmit
+npm test            # bundles tests/*.test.ts with esbuild, runs node --test
+npm run build       # writes dist/ (app.js and index.html)
+npm run verify      # all three
 ```
 
-Unit tests cover the pure modules. `tests/boundaries.test.js` enforces the import rules: no feature folder imports another, only `main.js` crosses folders, and only `index.js` files are imported from outside. GitHub Actions runs the same command on every push.
+`tests/boundaries.test.ts` enforces the import rules: no feature folder imports another, only `main.ts` crosses folders, and only `index.ts` files are imported from outside.
+
+## Workflow
+
+Work on a branch and open a pull request. The `ci / verify` check runs typecheck, tests and build. Pages deploys from `main` only, after `verify` passes.
