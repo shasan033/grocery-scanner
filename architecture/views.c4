@@ -1,0 +1,21 @@
+views {
+  view context {
+    title 'System context'
+    include user, inventory, openFoodFacts
+  }
+
+  view containers of inventory {
+    title 'Containers'
+    include *
+  }
+
+  view components of inventory.scanner {
+    title 'Scanner page: components'
+    include *
+  }
+
+  view focusSheetApi of inventory.scanner {
+    title 'Focus: sheet-api and its neighbours'
+    include inventory.scanner.sheetApi, inventory.scanner.main, inventory.scanner.adapters, inventory.scanner.libFolder
+  }
+}

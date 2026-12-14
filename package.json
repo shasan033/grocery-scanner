@@ -5,12 +5,17 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
+    "lint:deps": "node scripts/lint-deps.mjs",
+    "architecture:validate": "likec4 validate architecture",
+    "drift": "node scripts/drift-check.mjs",
     "build": "node scripts/build.mjs",
-    "verify": "npm run typecheck && npm test && npm run build"
+    "verify": "npm run typecheck && npm test && npm run lint:deps && npm run architecture:validate && npm run drift && npm run build"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "dependency-cruiser": "^18.9.1",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "likec4": "^1.61.1",
+    "typescript": "^6.0.3"
   }
 }
