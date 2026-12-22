@@ -29,6 +29,12 @@ jobs:
       - run: npm ci
       - name: Typecheck, test and build
         run: npm run verify
+      # Deploy publishes this exact build, so what was tested is what goes live.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist
+          if-no-files-found: error
 
   deploy:
     needs: verify
@@ -41,14 +47,10 @@ jobs:
       pages: write
       id-token: write
     steps:
-      - name: Download source
-        run: curl -sSfL "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/${GITHUB_SHA}" | tar -xz --strip-components=1
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
+          name: site
+          path: dist
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
