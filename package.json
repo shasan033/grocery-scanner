@@ -10,9 +10,11 @@
     "verify": "npm run typecheck && npm test && npm run lint:deps && npm run build"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
     "dependency-cruiser": "^18.9.1",
     "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
     "typescript": "^6.0.3"
   }
 }
