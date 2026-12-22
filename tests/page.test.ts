@@ -8,6 +8,8 @@ import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 
 const KEY = 'k'.repeat(20);
+
+interface FetchOptions { method: string; mode: string; credentials: string; headers: Record<string, string>; body: string }
 const PAGE_URL = 'https://shasan033.github.io/grocery-scanner/';
 const SHEET_URL = 'https://script.google.com/macros/s/TEST/exec';
 const BARCODE = '5012345678905';
@@ -77,12 +79,16 @@ async function openPage(openFoodFacts: unknown) {
   w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {}, set: () => true }) as never;
   Object.defineProperty(w.HTMLMediaElement.prototype, 'readyState', { get: () => 4 });
 
+  const sheetRequests: FetchOptions[] = [];
   // Only two network targets exist: the product database and the sheet API. Anything else is an error.
-  w.fetch = async (url: string, options?: { body: string }) => {
+  w.fetch = async (url: string, options?: FetchOptions) => {
     if (String(url).startsWith('https://world.openfoodfacts.org/')) {
       return { status: 200, ok: true, json: async () => openFoodFacts };
     }
     if (url === SHEET_URL && options) {
+      sheetRequests.push(options);
+      // Apps Script cannot answer a CORS preflight, so any header beyond text/plain fails as a network error.
+      if (options.headers['Content-Type'] !== 'text/plain') throw new TypeError('Failed to fetch');
       const text = server.doPost(options.body);
       return { status: 200, text: async () => text };
     }
@@ -94,7 +100,14 @@ async function openPage(openFoodFacts: unknown) {
   const $ = (q: string) => w.document.querySelector(q) as HTMLElement;
   return {
     window: w as Window,
+    sheetRequests,
     rows: server.rows,
+    chipCodeDate: () => {
+      const b = w.document.querySelector('#chips button.code') as HTMLButtonElement | null;
+      if (!b) throw new Error('no chip for the code date');
+      b.click();
+    },
+    setLocation: (value: string) => { (w.document.querySelector('#location') as HTMLSelectElement).value = value; },
     see: (value: string, format = 'ean_13') => { seen = { value, format }; },
     button: () => $('#addBtn') as HTMLButtonElement,
     chip: (prefix: string) => {
@@ -158,4 +171,58 @@ test('a product that is not in the database cannot be added', async () => {
   await until(() => page.button().textContent === 'Not in database');
   assert.equal(page.button().disabled, true);
   assert.equal(page.rows.length, 0);
+});
+
+test('the request is sent without cookies and as text/plain, so no preflight is needed', async () => {
+  const page = await openPage(MILK);
+  page.see(BARCODE);
+  await until(() => !page.button().disabled);
+  page.button().click();
+  page.chip('No date');
+  await until(() => page.button().textContent === '✓ Milk');
+
+  assert.equal(page.sheetRequests.length, 1);
+  assert.equal(page.sheetRequests[0].credentials, 'omit');
+  assert.equal(page.sheetRequests[0].headers['Content-Type'], 'text/plain');
+});
+
+test('the location chosen on the page is the one written', async () => {
+  const page = await openPage(MILK);
+  page.see(BARCODE);
+  await until(() => !page.button().disabled);
+  page.setLocation('Freezer');
+  page.button().click();
+  page.chip('No date');
+  await until(() => page.button().textContent === '✓ Milk');
+
+  assert.equal(page.rows[0][8], 'Freezer');
+});
+
+test('a GS1 DataMatrix code offers its expiry date and writes it', async () => {
+  // AI 17 holds the expiry, here 2027-03-12.
+  const page = await openPage(MILK);
+  page.see('01050123456789051727031210AB', 'data_matrix');
+  await until(() => !page.button().disabled);
+  page.button().click();
+  page.chipCodeDate();
+  await until(() => page.rows.length === 1);
+
+  const expiry = page.rows[0][5] as Date;
+  assert.equal(expiry.getFullYear(), 2027);
+  assert.equal(expiry.getMonth(), 2);
+  assert.equal(expiry.getDate(), 12);
+});
+
+test('the same product cannot be added twice in a row', async () => {
+  const page = await openPage(MILK);
+  page.see(BARCODE);
+  await until(() => !page.button().disabled);
+  page.button().click();
+  page.chip('No date');
+  await until(() => page.button().textContent === '✓ Milk');
+  await until(() => page.button().textContent === 'Add: Milk', 5000);
+
+  page.button().click();
+  await until(() => page.button().textContent === 'Already added: Milk');
+  assert.equal(page.rows.length, 1);
 });
