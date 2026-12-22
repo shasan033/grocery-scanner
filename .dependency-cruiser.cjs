@@ -1,6 +1,5 @@
 // Import rules for src/. Run with: npm run lint:deps
-// The rules say what may import what. The model in architecture/ says what the design is,
-// and scripts/drift-check.mjs checks that the two agree.
+// The rules say what may import what.
 
 const FEATURES = ['scanner', 'products', 'settings', 'sheet-api', 'ui'];
 const ALL_FEATURES = `(${FEATURES.join('|')})`;

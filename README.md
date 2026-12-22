@@ -25,24 +25,10 @@ npm ci
 npm run typecheck           # tsc --noEmit
 npm test                    # bundles tests/*.test.ts with esbuild, runs node --test
 npm run lint:deps           # import rules in .dependency-cruiser.cjs
-npm run architecture:validate  # likec4 validate architecture/
-npm run drift               # model in architecture/ must match the real imports
-npm run build               # dist/: the scanner, the architecture site, and a 404 fallback
+npm run build               # dist/: the scanner
 npm run verify              # all of the above
 ```
 
-## Architecture
-
-`architecture/` holds the architecture as LikeC4 models: the context, the containers, and the components of the scanner page. The planned adapters layer is marked `componentPlanned`. `npm run drift` fails when the model and the imports disagree:
-
-- a relation in the model that the code doesn't have (planned elements excepted),
-- an import between folders that the model doesn't show,
-- a planned element that now exists in `src/` but is still marked planned.
-
-Pages serves the interactive site at `/grocery-scanner/architecture/`.
-
-The import rules live in `.dependency-cruiser.cjs`. They are generated from the list of feature folders. `tests/globals.test.ts` covers what dependency-cruiser can't see: browser globals such as `localStorage` and `fetch`.
-
 ## Workflow
 
-Work on a branch and open a pull request. The `ci / verify` check runs typecheck, tests and build. Pages deploys from `main` only, after `verify` passes.
+Work on a branch and open a pull request. The `ci / verify` check runs typecheck, tests and build. Pages deploys from `main` only, and publishes the `dist/` that `verify` built and tested.
