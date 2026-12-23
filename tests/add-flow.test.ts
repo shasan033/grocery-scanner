@@ -217,3 +217,49 @@ test('losing the barcode disables Add and points the camera back', async () => {
   h.flow.targetLost();
   assert.deepEqual(h.events, [{ type: 'target', view: { enabled: false, text: 'Add', hint: 'Point the camera at a barcode.' } }]);
 });
+
+test('Add checks for settings before it looks at the barcode', async () => {
+  const h = new Harness();
+  h.configured = false;
+  h.flow.tapAdd();
+  assert.deepEqual(h.events, [{ type: 'needs-settings' }]);
+  await h.scan(MILK.code);
+  h.configured = false;
+  h.flow.tapAdd();
+  assert.deepEqual(h.events.slice(-1), [{ type: 'needs-settings' }]);
+});
+
+test('after cancel, a late date choice saves nothing', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code);
+  h.flow.tapAdd();
+  h.flow.cancel();
+  h.flow.chooseDate('');
+  await h.settle();
+  assert.deepEqual(h.sent, []);
+});
+
+test('a date is only accepted once per choice', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code);
+  h.flow.tapAdd();
+  h.flow.chooseDate('');
+  h.flow.chooseDate('');
+  await h.settle();
+  assert.equal(h.sent.length, 1);
+});
+
+test('the cooldown starts when a save starts, so a slow save still blocks a repeat', async () => {
+  const h = new Harness();
+  h.holdSaves = true;
+  await h.scan(MILK.code);
+  h.flow.tapAdd();
+  h.flow.chooseDate('');
+  await h.settle();
+  h.now += 1000;
+  h.events = [];
+  h.flow.tapAdd();
+  assert.deepEqual(h.events, [{ type: 'refused', label: 'Milk' }]);
+  h.finishSaves();
+  await h.settle();
+});
