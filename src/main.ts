@@ -49,6 +49,7 @@ function show(e: AddEvent): void {
     case 'saving': button.flash('pending', 'Adding... ' + e.label, 0); return;
     case 'saved': button.flash('ok', '✓ ' + e.label, 1000); return;
     case 'save-failed': button.flash('fail', '✕ ' + e.text, 4000); return;
+    default: return e satisfies never;   // a new event that nobody draws is a compile error
   }
 }
 flow.subscribe(show);
