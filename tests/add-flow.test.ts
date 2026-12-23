@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AddFlow } from '../src/add/index.js';
-import type { AddEvent, InventoryResult, NewItem, Nutrition, Product, ProductStatus } from '../src/add/index.js';
+import type { InventoryResult, NewItem, Nutrition, Product, ProductStatus } from '../src/add/index.js';
+import type { AddEvent } from '../src/shared/add-contract.js';
 
 const NUTRITION: Nutrition = { kcal: 64, fat: null, satFat: null, carbs: null, sugars: null, fiber: null, protein: null, salt: null };
 const MILK: Product = { code: '5012345678905', name: 'Milk', brand: 'Acme', nutrition: NUTRITION };
@@ -68,7 +69,7 @@ test('Add asks for settings first when none are saved', async () => {
   h.configured = false;
   await h.scan(MILK.code);
   h.flow.tapAdd();
-  assert.deepEqual(h.events, [{ type: 'needs-settings' }]);
+  assert.deepEqual(h.events, [{ type: 'needs-settings', ms: 3000 }]);
 });
 
 test('Add does nothing without a barcode in view', () => {
@@ -222,11 +223,11 @@ test('Add checks for settings before it looks at the barcode', async () => {
   const h = new Harness();
   h.configured = false;
   h.flow.tapAdd();
-  assert.deepEqual(h.events, [{ type: 'needs-settings' }]);
+  assert.deepEqual(h.events, [{ type: 'needs-settings', ms: 3000 }]);
   await h.scan(MILK.code);
   h.configured = false;
   h.flow.tapAdd();
-  assert.deepEqual(h.events.slice(-1), [{ type: 'needs-settings' }]);
+  assert.deepEqual(h.events.slice(-1), [{ type: 'needs-settings', ms: 3000 }]);
 });
 
 test('after cancel, a late date choice saves nothing', async () => {

@@ -2,6 +2,8 @@
 // Commands go in as methods; everything the page should show goes out as an AddEvent to subscribers.
 // It has no page, camera or network code. Everything it touches is injected through the constructor.
 
+import type { AddCommands, AddEvent, AddEvents, TargetView } from '../shared/add-contract.js';
+
 export interface Nutrition {
   kcal: number | null; fat: number | null; satFat: number | null; carbs: number | null;
   sugars: number | null; fiber: number | null; protein: number | null; salt: number | null;
@@ -24,19 +26,6 @@ export type InventoryResult =
 // The barcode the scanner sees, with the date printed in its code if there is one.
 export interface Target { code: string; expiry?: string }
 
-// What the Add button and the hint show for the barcode in view.
-export interface TargetView { enabled: boolean; text: string; hint: string }
-
-export type AddEvent =
-  | { type: 'target'; view: TargetView }
-  | { type: 'needs-settings' }
-  | { type: 'refused'; label: string }
-  | { type: 'chooser-opened'; title: string; codeExpiry: string }
-  | { type: 'chooser-closed' }
-  | { type: 'saving'; label: string }
-  | { type: 'saved'; label: string }
-  | { type: 'save-failed'; text: string };
-
 export interface AddDeps {
   isConfigured(): boolean;
   products: {
@@ -53,13 +42,18 @@ export interface AddDeps {
 type Listener = (event: AddEvent) => void;
 interface Chooser { code: string; product: Product; codeExpiry: string }
 
-export class AddFlow {
+export class AddFlow implements AddCommands, AddEvents {
   private target: Target | null = null;
   private chooser: Chooser | null = null;
   private readonly lastAdded = new Map<string, number>();
   private readonly listeners: Listener[] = [];
 
   constructor(private readonly deps: AddDeps) {}
+
+  // At start-up, tell the page if no link and key are saved yet.
+  start(): void {
+    if (!this.deps.isConfigured()) this.emit({ type: 'needs-settings', ms: 4000 });
+  }
 
   subscribe(listener: Listener): void {
     this.listeners.push(listener);
@@ -81,7 +75,7 @@ export class AddFlow {
 
   // Add was tapped: open the date choice for the barcode in view, unless it cannot be added now.
   tapAdd(): void {
-    if (!this.deps.isConfigured()) { this.emit({ type: 'needs-settings' }); return; }
+    if (!this.deps.isConfigured()) { this.emit({ type: 'needs-settings', ms: 3000 }); return; }
     if (!this.target) return;
     const code = this.target.code;
     const product = this.deps.products.product(code);
