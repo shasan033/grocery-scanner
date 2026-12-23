@@ -4,7 +4,7 @@
 //   2. a request is in progress or just finished (flash: pending, ok, fail),
 //   3. the target barcode.
 // A flash stays on the button even when the barcode leaves the view.
-import type { AddCommands, AddEvent, AddEvents } from '../shared/add-contract.js';
+import type { AddCommands, AddEvent, AddEvents, SaveFailure, TargetView } from '../shared/add-contract.js';
 
 export type FlashKind = 'pending' | 'ok' | 'fail';
 
@@ -21,13 +21,13 @@ export class AddButton {
 
   private onEvent(e: AddEvent): void {
     switch (e.type) {
-      case 'target': this.base = { enabled: e.view.enabled, text: e.view.text }; this.render(); return;
+      case 'target': this.base = targetButton(e.view); this.render(); return;
       case 'chooser-opened': this.waiting = 'Choose a date above'; this.render(); return;
       case 'chooser-closed': this.waiting = null; this.render(); return;
-      case 'refused': this.flash('fail', 'Already added: ' + e.label, 2000); return;
-      case 'saving': this.flash('pending', 'Adding... ' + e.label, 0); return;
-      case 'saved': this.flash('ok', '✓ ' + e.label, 1000); return;
-      case 'save-failed': this.flash('fail', '✕ ' + e.text, 4000); return;
+      case 'refused': this.flash('fail', 'Already added: ' + e.name.slice(0, 26), 2000); return;
+      case 'saving': this.flash('pending', 'Adding... ' + e.name.slice(0, 26), 0); return;
+      case 'saved': this.flash('ok', '✓ ' + e.name.slice(0, 26), 1000); return;
+      case 'save-failed': this.flash('fail', '✕ ' + failureText(e.failure), 4000); return;
       case 'needs-settings': return;   // the notice shows it; the button needs no change
       default: return e satisfies never;
     }
@@ -58,4 +58,20 @@ export class AddButton {
     el.disabled = !this.base.enabled;
     el.textContent = this.base.text;
   }
+}
+
+// The button's words and enabled state for the barcode in view.
+function targetButton(view: TargetView): { enabled: boolean; text: string } {
+  if (view.kind === 'found') return { enabled: true, text: 'Add: ' + view.name.slice(0, 28) };
+  if (view.kind === 'missing') return { enabled: false, text: 'Not in database' };
+  if (view.kind === 'loading') return { enabled: false, text: 'Looking up...' };
+  return { enabled: false, text: 'Add' };
+}
+
+// What a failed save says to the person.
+function failureText(f: SaveFailure): string {
+  if (f.reason === 'forbidden') return 'Key is wrong';
+  if (f.reason === 'network') return 'No connection';
+  if (f.reason === 'no-credentials') return 'Set the link and key first';
+  return f.detail || 'Not added';
 }

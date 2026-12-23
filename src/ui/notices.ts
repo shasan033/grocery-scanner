@@ -10,6 +10,6 @@ export class Notices {
   private onEvent(e: AddEvent): void {
     if (e.type !== 'needs-settings') return;
     this.openSettings();
-    this.toast.show('Set the link and key first.', e.ms);
+    this.toast.show('Set the link and key first.', e.at === 'start' ? 4000 : 3000);
   }
 }

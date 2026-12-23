@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { AddFlow } from '../src/add/index.js';
 import type { InventoryResult, NewItem, Nutrition, Product, ProductStatus } from '../src/add/index.js';
 import type { AddEvent } from '../src/shared/add-contract.js';
+import { Cooldown } from '../src/add/index.js';
 
 const NUTRITION: Nutrition = { kcal: 64, fat: null, satFat: null, carbs: null, sugars: null, fiber: null, protein: null, salt: null };
 const MILK: Product = { code: '5012345678905', name: 'Milk', brand: 'Acme', nutrition: NUTRITION };
@@ -38,8 +39,7 @@ class Harness {
         }
       },
       location: () => this.location,
-      clock: () => this.now,
-      cooldownMs: 5000
+      cooldown: new Cooldown(() => this.now, 5000)
     });
     this.flow.subscribe(e => this.events.push(e));
   }
@@ -69,7 +69,7 @@ test('Add asks for settings first when none are saved', async () => {
   h.configured = false;
   await h.scan(MILK.code);
   h.flow.tapAdd();
-  assert.deepEqual(h.events, [{ type: 'needs-settings', ms: 3000 }]);
+  assert.deepEqual(h.events, [{ type: 'needs-settings', at: 'add' }]);
 });
 
 test('Add does nothing without a barcode in view', () => {
@@ -83,11 +83,11 @@ test('a found product shows its name, then Add opens the date choice with the da
   h.flow.targetSeen({ code: MILK.code, expiry: '2027-03-12' });
   await h.settle();
   assert.deepEqual(h.events[h.events.length - 1], {
-    type: 'target', view: { enabled: true, text: 'Add: Milk', hint: 'Acme · 5012345678905' }
+    type: 'target', view: { kind: 'found', code: MILK.code, name: 'Milk', brand: 'Acme' }
   });
   h.events = [];
   h.flow.tapAdd();
-  assert.deepEqual(h.events, [{ type: 'chooser-opened', title: 'Best before? Milk', codeExpiry: '2027-03-12' }]);
+  assert.deepEqual(h.events, [{ type: 'chooser-opened', name: 'Milk', codeExpiry: '2027-03-12' }]);
 });
 
 test('an unknown product says so and cannot be added', async () => {
@@ -96,7 +96,7 @@ test('an unknown product says so and cannot be added', async () => {
   h.flow.targetSeen({ code: MILK.code });
   await h.settle();
   assert.deepEqual(h.events[h.events.length - 1], {
-    type: 'target', view: { enabled: false, text: 'Not in database', hint: '5012345678905 is not in the database.' }
+    type: 'target', view: { kind: 'missing', code: MILK.code }
   });
   h.events = [];
   h.flow.tapAdd();
@@ -113,8 +113,8 @@ test('a chosen date saves the item with its location and a quantity of one', asy
   await h.settle();
   assert.deepEqual(h.events, [
     { type: 'chooser-closed' },
-    { type: 'saving', label: 'Milk' },
-    { type: 'saved', label: 'Milk' }
+    { type: 'saving', name: 'Milk' },
+    { type: 'saved', name: 'Milk' }
   ]);
   assert.deepEqual(h.sent, [{
     name: 'Milk', brand: 'Acme', barcode: MILK.code, quantity: 1, unit: 'pcs',
@@ -142,7 +142,7 @@ test('the same product is refused within the cooldown after a save', async () =>
   h.now += 4000;
   h.events = [];
   h.flow.tapAdd();
-  assert.deepEqual(h.events, [{ type: 'refused', label: 'Milk' }]);
+  assert.deepEqual(h.events, [{ type: 'refused', name: 'Milk' }]);
 });
 
 test('the same product can be added again once the cooldown has passed', async () => {
@@ -164,7 +164,7 @@ test('a rejected key says so and frees the barcode for a retry', async () => {
   h.flow.tapAdd();
   h.flow.chooseDate('');
   await h.settle();
-  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', text: 'Key is wrong' }]);
+  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', failure: { reason: 'forbidden' } }]);
   h.events = [];
   h.flow.tapAdd();
   assert.equal(h.events[0].type, 'chooser-opened');
@@ -177,7 +177,7 @@ test('a lost connection says no connection', async () => {
   h.flow.tapAdd();
   h.flow.chooseDate('');
   await h.settle();
-  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', text: 'No connection' }]);
+  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', failure: { reason: 'network' } }]);
 });
 
 test('a rejection shows the server text, or Not added when there is none', async () => {
@@ -187,12 +187,12 @@ test('a rejection shows the server text, or Not added when there is none', async
   h.flow.tapAdd();
   h.flow.chooseDate('');
   await h.settle();
-  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', text: 'invalid item' }]);
+  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', failure: { reason: 'rejected', detail: 'invalid item' } }]);
   h.result = { ok: false, reason: 'rejected', detail: '' };
   h.flow.tapAdd();
   h.flow.chooseDate('');
   await h.settle();
-  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', text: 'Not added' }]);
+  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', failure: { reason: 'rejected', detail: '' } }]);
 });
 
 test('a save in progress does not block the next add', async () => {
@@ -203,7 +203,7 @@ test('a save in progress does not block the next add', async () => {
   h.flow.chooseDate('');
   await h.scan(PASTA.code);
   h.flow.tapAdd();
-  assert.deepEqual(h.events.slice(-1), [{ type: 'chooser-opened', title: 'Best before? Pasta', codeExpiry: '' }]);
+  assert.deepEqual(h.events.slice(-1), [{ type: 'chooser-opened', name: 'Pasta', codeExpiry: '' }]);
   h.flow.chooseDate('');
   await h.settle();
   assert.equal(h.sent.length, 2);
@@ -216,18 +216,18 @@ test('losing the barcode disables Add and points the camera back', async () => {
   const h = new Harness();
   await h.scan(MILK.code);
   h.flow.targetLost();
-  assert.deepEqual(h.events, [{ type: 'target', view: { enabled: false, text: 'Add', hint: 'Point the camera at a barcode.' } }]);
+  assert.deepEqual(h.events, [{ type: 'target', view: { kind: 'none' } }]);
 });
 
 test('Add checks for settings before it looks at the barcode', async () => {
   const h = new Harness();
   h.configured = false;
   h.flow.tapAdd();
-  assert.deepEqual(h.events, [{ type: 'needs-settings', ms: 3000 }]);
+  assert.deepEqual(h.events, [{ type: 'needs-settings', at: 'add' }]);
   await h.scan(MILK.code);
   h.configured = false;
   h.flow.tapAdd();
-  assert.deepEqual(h.events.slice(-1), [{ type: 'needs-settings', ms: 3000 }]);
+  assert.deepEqual(h.events.slice(-1), [{ type: 'needs-settings', at: 'add' }]);
 });
 
 test('after cancel, a late date choice saves nothing', async () => {
@@ -260,7 +260,7 @@ test('the cooldown starts when a save starts, so a slow save still blocks a repe
   h.now += 1000;
   h.events = [];
   h.flow.tapAdd();
-  assert.deepEqual(h.events, [{ type: 'refused', label: 'Milk' }]);
+  assert.deepEqual(h.events, [{ type: 'refused', name: 'Milk' }]);
   h.finishSaves();
   await h.settle();
 });

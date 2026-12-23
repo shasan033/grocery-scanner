@@ -9,7 +9,7 @@ export class ExpiryChips {
 
   private onEvent(e: AddEvent): void {
     switch (e.type) {
-      case 'chooser-opened': this.open(e.title, e.codeExpiry); return;
+      case 'chooser-opened': this.open('Best before? ' + e.name.slice(0, 30), e.codeExpiry); return;
       case 'chooser-closed': this.close(); return;
       default: return;   // the other events are for other pieces
     }

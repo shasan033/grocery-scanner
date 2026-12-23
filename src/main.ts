@@ -4,7 +4,7 @@ import { Scanner, createBarcodeDetector, openCamera } from './scanner/index.js';
 import { createOpenFoodFactsLookup } from './products/index.js';
 import { ConnectionSettings, LocalStorageStore, SettingsPanel } from './settings/index.js';
 import { FetchTransport, SheetApi } from './sheet-api/index.js';
-import { AddFlow } from './add/index.js';
+import { AddFlow, Cooldown } from './add/index.js';
 import { AddButton, ExpiryChips, Hint, Notices, Toast } from './ui/index.js';
 import { byId } from './lib/dom.js';
 
@@ -26,8 +26,7 @@ const flow = new AddFlow({
   },
   inventory: { addItem: item => sheet.addItem(item) },
   location: () => location.value,
-  clock: () => Date.now(),
-  cooldownMs: COOLDOWN_MS
+  cooldown: new Cooldown(() => Date.now(), COOLDOWN_MS),
 });
 
 const panel = new SettingsPanel(byId('panel'), {
