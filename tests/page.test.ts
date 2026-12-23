@@ -1,4 +1,5 @@
 // The one page test. It runs the real page (index.html plus the bundled src/) in jsdom and checks the parts are wired together.
+// What goes into each request is checked in the sheet-api and add-flow tests.
 // Only the camera, the Open Food Facts lookup and the sheet's network are faked. The decisions are tested in add-flow.test.ts.
 import { build } from 'esbuild';
 import { after, test } from 'node:test';
@@ -76,7 +77,6 @@ async function openPage() {
   return {
     sheetRequests,
     see: (value: string, format = 'ean_13') => { seen = { value, format }; },
-    setLocation: (value: string) => { (w.document.querySelector('#location') as HTMLSelectElement).value = value; },
     button: () => $('#addBtn') as HTMLButtonElement,
     chooseCodeDate: () => {
       const b = w.document.querySelector('#chips button.code') as HTMLButtonElement | null;
@@ -86,23 +86,14 @@ async function openPage() {
   };
 }
 
-test('scan a GS1 code, pick its date and location, and add: the request carries all of it', async () => {
+// The wiring: a scanned code reaches the add flow, the chooser opens, and the save reaches the sheet and shows on the button.
+// If the request were malformed, the sheet fake would refuse it and the button would show a failure instead.
+test('scan, choose a date, add: the button shows the saved item', async () => {
   const page = await openPage();
   page.see(GS1_CODE, 'data_matrix');
   await until(() => !page.button().disabled);
-  page.setLocation('Freezer');
   page.button().click();
   page.chooseCodeDate();
   await until(() => page.button().textContent === '✓ Milk');
-
   assert.equal(page.sheetRequests.length, 1);
-  const sent = page.sheetRequests[0];
-  assert.equal(sent.credentials, 'omit');
-  assert.equal(sent.headers['Content-Type'], 'text/plain');
-  const { v, key, item } = JSON.parse(sent.body);
-  assert.equal(v, 1);
-  assert.equal(key, KEY);
-  assert.equal(item.name, 'Milk');
-  assert.equal(item.expiry, '2027-03-12');
-  assert.equal(item.location, 'Freezer');
 });

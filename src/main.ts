@@ -38,7 +38,7 @@ const panel = new SettingsPanel(byId('panel'), {
 new AddButton(byId<HTMLButtonElement>('addBtn'), flow);
 new ExpiryChips(byId('chips'), flow);
 const hint = new Hint(byId('hint'), flow);
-new Notices(toast, flow, () => panel.open());
+new Notices((text, ms) => toast.show(text, ms), flow, () => panel.open());
 
 byId('gear').addEventListener('click', () => panel.open());
 
