@@ -3,12 +3,12 @@
 import { Scanner, createBarcodeDetector, openCamera } from './scanner/index.js';
 import type { SeenTarget } from './scanner/index.js';
 import { createOpenFoodFactsLookup } from './products/index.js';
+import type { Product } from './products/index.js';
 import { ConnectionSettings, LocalStorageStore, SettingsPanel } from './settings/index.js';
 import { FetchTransport, SheetApi } from './sheet-api/index.js';
-import type { ItemPayload } from './sheet-api/index.js';
+import { AddFlow } from './add/index.js';
 import { AddButton, ExpiryChips, Toast } from './ui/index.js';
 import { byId } from './lib/dom.js';
-import type { Product } from './products/index.js';
 
 const COOLDOWN_MS = 5000;   // the same barcode cannot be added twice within this time
 
@@ -17,13 +17,19 @@ const store = new LocalStorageStore();
 const settings = new ConnectionSettings(store);
 const sheet = new SheetApi(settings, new FetchTransport());
 const products = createOpenFoodFactsLookup();
+const addFlow = new AddFlow({
+  isConfigured: () => settings.get() !== null,
+  product: code => products.product(code),
+  inventory: { addItem: item => sheet.addItem(item) },
+  clock: () => Date.now(),
+  cooldownMs: COOLDOWN_MS
+});
 const panel = new SettingsPanel(byId('panel'), {
   store: store,
   testConnection: c => sheet.testConnection(c)
 });
 const button = new AddButton(byId<HTMLButtonElement>('addBtn'), () => addTarget());
 const chips = new ExpiryChips(byId('chips'), { onChoose: chosen, onCancel: closeChooser });
-const lastAdded = new Map<string, number>();
 const location = byId<HTMLSelectElement>('location');
 let target: SeenTarget | null = null;   // the barcode the scanner sees now
 let chooser: { code: string; product: Product } | null = null;   // set while the date chips are open
@@ -66,17 +72,10 @@ function refreshTarget(): void {
 
 // Step 1: Add opens the expiry chooser for the targeted product.
 function addTarget(): void {
-  if (!settings.get()) { panel.open(); toast.show('Set the link and key first.', 3000); return; }
-  if (!target) return;
-  const code = target.code;
-  const p = products.product(code);
-  if (!p) return;
-  const label = p.name.slice(0, 26);
-  if (Date.now() - (lastAdded.get(code) ?? 0) < COOLDOWN_MS) {
-    button.flash('fail', 'Already added: ' + label, 2000);
-    return;
-  }
-  openChooser(code, p, target.expiry || '');
+  const out = addFlow.tap(target ? target.code : null, target && target.expiry ? target.expiry : '');
+  if (out.kind === 'needs-settings') { panel.open(); toast.show('Set the link and key first.', 3000); return; }
+  if (out.kind === 'duplicate') { button.flash('fail', 'Already added: ' + out.label, 2000); return; }
+  if (out.kind === 'choose-date') openChooser(out.code, out.product, out.codeExpiry);
 }
 
 // Step 2: one row of chips. The chosen date is sent with the item.
@@ -101,27 +100,10 @@ function chosen(expiry: string): void {
 
 // Step 3: send the item and show the result on the button.
 async function doAdd(code: string, p: Product, expiry: string): Promise<void> {
-  const label = p.name.slice(0, 26);
-  lastAdded.set(code, Date.now());
-  button.flash('pending', 'Adding... ' + label, 0);
-  const item: ItemPayload = {
-    name: p.name, brand: p.brand, barcode: code, quantity: 1, unit: 'pcs', expiry: expiry,
-    location: location.value, nutrition: p.nutrition, notes: ''
-  };
-  const r = await sheet.addItem(item);
-  if (r.ok) {
-    button.flash('ok', '✓ ' + label, 1000);
-    return;
-  }
-  lastAdded.delete(code);
-  button.flash('fail', '✕ ' + failText(r), 4000);
-}
-
-function failText(r: { reason: string; detail?: string }): string {
-  if (r.reason === 'forbidden') return 'Key is wrong';
-  if (r.reason === 'network') return 'No connection';
-  if (r.reason === 'no-credentials') return 'Set the link and key first';
-  return r.detail || 'Not added';
+  button.flash('pending', 'Adding... ' + p.name.slice(0, 26), 0);
+  const r = await addFlow.confirm(code, p, expiry, location.value);
+  if (r.kind === 'added') button.flash('ok', '✓ ' + r.label, 1000);
+  else button.flash('fail', '✕ ' + r.text, 4000);
 }
 
 const scanner = new Scanner({

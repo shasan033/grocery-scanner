@@ -22,7 +22,7 @@ const files = walk(root).map(abs => ({ rel: relative(root, abs).split(sep).join(
 
 const PURE = [
   'lib/dates.ts', 'scanner/gs1.ts', 'scanner/target.ts', 'scanner/tracker.ts', 'products/parse.ts',
-  'settings/url.ts', 'settings/credentials.ts', 'sheet-api/payload.ts', 'ui/expiry-options.ts'
+  'settings/url.ts', 'settings/credentials.ts', 'sheet-api/payload.ts', 'ui/expiry-options.ts', 'add/add-flow.ts'
 ];
 
 test('pure modules use no browser globals', () => {
