@@ -3,7 +3,6 @@
 // It has no page, camera or network code, and no text for the page: events carry data and the page writes the words.
 
 import type { AddCommands, AddEvent, AddEvents, SaveFailure, TargetView } from '../shared/add-contract.js';
-import type { Cooldown } from './cooldown.js';
 
 export interface Nutrition {
   kcal: number | null; fat: number | null; satFat: number | null; carbs: number | null;
@@ -22,7 +21,7 @@ export interface NewItem {
 
 export type InventoryResult =
   | { ok: true }
-  | { ok: false; reason: 'no-credentials' | 'network' | 'forbidden' | 'rejected'; detail?: string };
+  | { ok: false; reason: 'no-credentials' | 'network' | 'unconfirmed' | 'forbidden' | 'rejected'; detail?: string };
 
 // The barcode the scanner sees, with the date printed in its code if there is one.
 export interface Target { code: string; expiry?: string }
@@ -34,9 +33,10 @@ export interface AddDeps {
     status(code: string): ProductStatus;
     product(code: string): Product | null;
   };
-  inventory: { addItem(item: NewItem): Promise<InventoryResult> };
+  // The id names this one add. The same id is sent on every retry, so the sheet saves the add once.
+  inventory: { addItem(item: NewItem, id: string): Promise<InventoryResult> };
   location(): string;
-  cooldown: Cooldown;
+  newId(): string;
 }
 
 type Listener = (event: AddEvent) => void;
@@ -46,6 +46,8 @@ export class AddFlow implements AddCommands, AddEvents {
   private target: Target | null = null;
   private chooser: Chooser | null = null;
   private readonly listeners: Listener[] = [];
+  // Barcodes with a save that has not finished, or whose outcome is unconfirmed. Each is refused until the page reloads.
+  private readonly busy = new Set<string>();
 
   constructor(private readonly deps: AddDeps) {}
 
@@ -79,7 +81,7 @@ export class AddFlow implements AddCommands, AddEvents {
     const code = this.target.code;
     const product = this.deps.products.product(code);
     if (!product) return;
-    if (this.deps.cooldown.active(code)) { this.emit({ type: 'refused', name: product.name }); return; }
+    if (this.busy.has(code)) { this.emit({ type: 'refused', name: product.name }); return; }
     this.chooser = { code: code, product: product, codeExpiry: this.target.expiry || '' };
     this.emit({ type: 'chooser-opened', name: product.name, codeExpiry: this.chooser.codeExpiry });
   }
@@ -90,7 +92,7 @@ export class AddFlow implements AddCommands, AddEvents {
     if (!c) return;
     this.chooser = null;
     this.emit({ type: 'chooser-closed' });
-    void this.save(c, expiry);
+    void this.save(c, expiry, this.deps.newId());
   }
 
   cancel(): void {
@@ -99,16 +101,17 @@ export class AddFlow implements AddCommands, AddEvents {
     this.emit({ type: 'chooser-closed' });
   }
 
-  private async save(c: Chooser, expiry: string): Promise<void> {
-    this.deps.cooldown.start(c.code);
+  private async save(c: Chooser, expiry: string, id: string): Promise<void> {
+    this.busy.add(c.code);
     this.emit({ type: 'saving', name: c.product.name });
     const item: NewItem = {
       name: c.product.name, brand: c.product.brand, barcode: c.code, quantity: 1, unit: 'pcs',
       expiry: expiry, location: this.deps.location(), nutrition: c.product.nutrition, notes: ''
     };
-    const result = await this.deps.inventory.addItem(item);
-    if (result.ok) { this.emit({ type: 'saved', name: c.product.name }); return; }
-    this.deps.cooldown.release(c.code);
+    const result = await this.deps.inventory.addItem(item, id);
+    if (result.ok) { this.busy.delete(c.code); this.emit({ type: 'saved', name: c.product.name }); return; }
+    // An unconfirmed save may already be in the sheet, so its barcode stays blocked.
+    if (result.reason !== 'unconfirmed') this.busy.delete(c.code);
     this.emit({ type: 'save-failed', failure: toFailure(result) });
   }
 
@@ -134,6 +137,7 @@ export class AddFlow implements AddCommands, AddEvents {
 function toFailure(r: { reason: string; detail?: string }): SaveFailure {
   if (r.reason === 'no-credentials') return { reason: 'no-credentials' };
   if (r.reason === 'network') return { reason: 'network' };
+  if (r.reason === 'unconfirmed') return { reason: 'unconfirmed' };
   if (r.reason === 'forbidden') return { reason: 'forbidden' };
   return { reason: 'rejected', detail: r.detail || '' };
 }

@@ -73,5 +73,6 @@ function failureText(f: SaveFailure): string {
   if (f.reason === 'forbidden') return 'Key is wrong';
   if (f.reason === 'network') return 'No connection';
   if (f.reason === 'no-credentials') return 'Set the link and key first';
+  if (f.reason === 'unconfirmed') return 'Not sure it saved. Check the sheet.';
   return f.detail || 'Not added';
 }

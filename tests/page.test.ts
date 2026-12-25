@@ -40,6 +40,8 @@ async function openPage() {
   const w: any = dom.window;
   w.localStorage.setItem('apiBase', SHEET_URL);
   w.localStorage.setItem('apiKey', KEY);
+  // jsdom has no crypto.randomUUID; the page needs it for each add's id.
+  Object.defineProperty(w, 'crypto', { value: globalThis.crypto });
 
   // Fake camera. The detector reports the code set by the test.
   let seen: { value: string; format: string } | null = null;
@@ -64,9 +66,11 @@ async function openPage() {
       return { status: 200, ok: true, json: async () => MILK };
     }
     if (url === SHEET_URL && options) {
-      sheetRequests.push(options);
       if (options.headers['Content-Type'] !== 'text/plain') throw new TypeError('Failed to fetch');
-      return { status: 200, text: async () => '{"ok":true}' };
+      // The connection check (no item) says this server accepts ids; the adds are recorded.
+      const isCheck = !JSON.parse(options.body).item;
+      if (!isCheck) sheetRequests.push(options);
+      return { status: 200, text: async () => (isCheck ? '{"ok":true,"ids":true}' : '{"ok":true}') };
     }
     throw new TypeError('unexpected request to ' + url);
   };

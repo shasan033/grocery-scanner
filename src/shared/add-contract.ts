@@ -11,6 +11,7 @@ export type TargetView =
 export type SaveFailure =
   | { reason: 'no-credentials' }
   | { reason: 'network' }
+  | { reason: 'unconfirmed' }
   | { reason: 'forbidden' }
   | { reason: 'rejected'; detail: string };
 
