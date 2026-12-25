@@ -72,3 +72,16 @@ test('a connection check body has no item, an add body carries it', () => {
   assert.equal(buildBody('k'), '{"v":1,"key":"k"}');
   assert.equal(buildBody('k', item).startsWith('{"v":1,"key":"k","item":{"name":"Oat drink"'), true);
 });
+
+test('addItem sends the version, the key and every field of the item', async () => {
+  const t = new FakeTransport(ok('{"ok":true}'));
+  await new SheetApi(new FixedCredentials(creds), t).addItem({ ...item, expiry: '2027-03-12' });
+  const sent = JSON.parse(t.sent[0]!.body);
+  assert.equal(sent.v, 1);
+  assert.equal(sent.key, creds.key);
+  assert.equal(sent.item.name, 'Oat drink');
+  assert.equal(sent.item.barcode, '5012345678905');
+  assert.equal(sent.item.expiry, '2027-03-12');
+  assert.equal(sent.item.location, 'Fridge');
+  assert.equal(sent.item.quantity, 1);
+});

@@ -13,7 +13,9 @@ TypeScript with esbuild. No framework. `src/main.ts` is the composition root: it
 - `src/products/` `ProductLookup` looks up products (Open Food Facts) and remembers the answers. The source and the retry timer are injected.
 - `src/settings/` `ConnectionSettings` and `SettingsPanel`. `LocalStorageStore` is the only code that touches localStorage.
 - `src/sheet-api/` `SheetApi` sends items to the Apps Script API. The network is an injected `Transport`. The only code that talks to the sheet.
-- `src/ui/` the Add button, the expiry chooser and the toast. Never imports `sheet-api`.
+- `src/add/` the add flow (`AddFlow`) and its `Cooldown`. Decides what happens on Add, the date choice and the save. Publishes data-only events; no page text, no network code.
+- `src/shared/` the event and command types between the add flow and the page. Types only.
+- `src/ui/` the Add button, the expiry chooser, hint, notices and toast. Each draws itself from the add flow's events and sends actions back. Never imports `sheet-api`.
 - `src/lib/` shared helpers (dates, DOM lookup).
 
 Each feature folder's `index.ts` is its only public entry point. Results are discriminated unions such as `{ ok: true }` or `{ ok: false, reason }`.

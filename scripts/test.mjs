@@ -10,6 +10,7 @@ await build({
   entryPoints: files.map(f => 'tests/' + f),
   bundle: true,
   platform: 'node',
+  packages: 'external',
   format: 'esm',
   outdir: 'build/test',
   outExtension: { '.js': '.mjs' },

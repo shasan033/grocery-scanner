@@ -1,7 +1,7 @@
 // Import rules for src/. Run with: npm run lint:deps
 // The rules say what may import what.
 
-const FEATURES = ['scanner', 'products', 'settings', 'sheet-api', 'ui'];
+const FEATURES = ['add', 'scanner', 'products', 'settings', 'sheet-api', 'ui'];
 const ALL_FEATURES = `(${FEATURES.join('|')})`;
 
 // A feature folder may not import another feature folder.
