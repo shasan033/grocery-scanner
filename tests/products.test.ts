@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ProductLookup } from '../src/products/index.js';
+import { OpenFoodFactsSource, ProductLookup } from '../src/products/index.js';
 import { parseProduct } from '../src/products/parse.js';
 import type { OffReply, ProductSource } from '../src/products/index.js';
 
@@ -70,4 +70,43 @@ test('a network failure is an error that is retried after the scheduled delay', 
   fail = false;
   assert.equal((await lookup.lookup('333')).found, true);
   assert.equal(src.calls, 2);
+});
+
+// The Open Food Facts source, with fetch stubbed. 404 is how the service says "no such product"; any other failure is not an answer.
+async function offReply(status: number, body: unknown): Promise<{ result?: OffReply; error?: unknown }> {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
+  try {
+    return { result: await new OpenFoodFactsSource().fetchProduct('444') };
+  } catch (error) {
+    return { error };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+test('Open Food Facts 404 is an unknown barcode, not an error', async () => {
+  assert.deepEqual(await offReply(404, { status: 0 }), { result: { status: 0 } });
+});
+
+test('Open Food Facts rate limit or server error is a failure, even with a JSON body', async () => {
+  assert.ok((await offReply(429, { status: 0 })).error);
+  assert.ok((await offReply(500, { status: 0 })).error);
+  assert.ok((await offReply(503, { status: 0 })).error);
+});
+
+test('a found product from Open Food Facts is still returned', async () => {
+  assert.deepEqual(await offReply(200, { status: 1, product: { product_name: 'Tea' } }), { result: { status: 1, product: { product_name: 'Tea' } } });
+});
+
+test('a rate limit shows as a network-style error in the lookup, not as missing', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('{"status":0}', { status: 429 })) as typeof fetch;
+  try {
+    const lookup = new ProductLookup(new OpenFoodFactsSource(), () => {});
+    assert.deepEqual(await lookup.lookup('555'), { found: false, error: 'network' });
+    assert.equal(lookup.status('555'), 'error');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
