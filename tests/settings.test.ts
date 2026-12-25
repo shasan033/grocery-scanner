@@ -5,7 +5,8 @@ import { validateCredentials } from '../src/settings/credentials.js';
 import { ConnectionSettings } from '../src/settings/index.js';
 import type { CredentialStore, StoredValues } from '../src/settings/index.js';
 
-const ID = 'AKfycbylDd339mKGqe7EKcpkRwNvbB-44d3oMRUPvAhBK2sdhV92tzBclnZUDdebebC4mT_kLg';
+// A made-up deployment ID. Real ones are never committed.
+const ID = 'AKfycbxFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE000000000000000000000000';
 const CLEAN = `https://script.google.com/macros/s/${ID}/exec`;
 
 // A fake store: the real one is LocalStorageStore.
