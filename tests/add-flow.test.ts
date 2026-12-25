@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { AddFlow } from '../src/add/index.js';
 import type { InventoryResult, NewItem, Nutrition, Product, ProductStatus } from '../src/add/index.js';
 import type { AddEvent } from '../src/shared/add-contract.js';
-import { Cooldown } from '../src/add/index.js';
 
 const NUTRITION: Nutrition = { kcal: 64, fat: null, satFat: null, carbs: null, sugars: null, fiber: null, protein: null, salt: null };
 const MILK: Product = { code: '5012345678905', name: 'Milk', brand: 'Acme', nutrition: NUTRITION };
@@ -11,12 +10,13 @@ const PASTA: Product = { code: '8000000000017', name: 'Pasta', brand: '', nutrit
 
 // Every dependency is a plain value or a small fake, set up in one place.
 class Harness {
-  now = 100000;
   configured = true;
   location = 'Fridge';
   catalogue: Record<string, Product | undefined> = { [MILK.code]: MILK, [PASTA.code]: PASTA };
   statuses: Record<string, ProductStatus | undefined> = {};
   sent: NewItem[] = [];
+  ids: string[] = [];
+  private idCount = 0;
   result: InventoryResult = { ok: true };
   holdSaves = false;
   private resolvers: ((r: InventoryResult) => void)[] = [];
@@ -32,14 +32,15 @@ class Harness {
         product: code => this.catalogue[code] ?? null
       },
       inventory: {
-        addItem: item => {
+        addItem: (item, id) => {
           this.sent.push(item);
+          this.ids.push(id);
           if (!this.holdSaves) return Promise.resolve(this.result);
           return new Promise<InventoryResult>(resolve => this.resolvers.push(resolve));
         }
       },
       location: () => this.location,
-      cooldown: new Cooldown(() => this.now, 5000)
+      newId: () => 'id-' + (++this.idCount)
     });
     this.flow.subscribe(e => this.events.push(e));
   }
@@ -133,28 +134,55 @@ test('cancelling the date choice saves nothing', async () => {
   assert.deepEqual(h.sent, []);
 });
 
-test('the same product is refused within the cooldown after a save', async () => {
+test('the same product is refused while its save is still running', async () => {
+  const h = new Harness();
+  h.holdSaves = true;
+  await h.scan(MILK.code);
+  h.flow.tapAdd();
+  h.flow.chooseDate('');
+  await h.settle();
+  h.events = [];
+  h.flow.tapAdd();
+  assert.deepEqual(h.events, [{ type: 'refused', name: 'Milk' }]);
+  h.finishSaves();
+  await h.settle();
+});
+
+test('the same product can be added again once its save has been saved', async () => {
   const h = new Harness();
   await h.scan(MILK.code);
   h.flow.tapAdd();
   h.flow.chooseDate('');
   await h.settle();
-  h.now += 4000;
+  h.events = [];
+  h.flow.tapAdd();
+  assert.equal(h.events[0]?.type, 'chooser-opened');
+});
+
+test('an unconfirmed save keeps its barcode blocked and says to check the sheet', async () => {
+  const h = new Harness();
+  h.result = { ok: false, reason: 'unconfirmed' };
+  await h.scan(MILK.code);
+  h.flow.tapAdd();
+  h.flow.chooseDate('');
+  await h.settle();
+  assert.deepEqual(h.events.slice(-1), [{ type: 'save-failed', failure: { reason: 'unconfirmed' } }]);
   h.events = [];
   h.flow.tapAdd();
   assert.deepEqual(h.events, [{ type: 'refused', name: 'Milk' }]);
 });
 
-test('the same product can be added again once the cooldown has passed', async () => {
+test('each confirmed add sends its own id, and the retries of one add keep theirs', async () => {
   const h = new Harness();
   await h.scan(MILK.code);
   h.flow.tapAdd();
   h.flow.chooseDate('');
   await h.settle();
-  h.now += 6000;
-  h.events = [];
+  await h.scan(PASTA.code);
   h.flow.tapAdd();
-  assert.equal(h.events[0].type, 'chooser-opened');
+  h.flow.chooseDate('');
+  await h.settle();
+  assert.deepEqual(h.ids, ['id-1', 'id-2']);
 });
 
 test('a rejected key says so and frees the barcode for a retry', async () => {
@@ -250,14 +278,13 @@ test('a date is only accepted once per choice', async () => {
   assert.equal(h.sent.length, 1);
 });
 
-test('the cooldown starts when a save starts, so a slow save still blocks a repeat', async () => {
+test('a save in progress blocks a repeat of the same product', async () => {
   const h = new Harness();
   h.holdSaves = true;
   await h.scan(MILK.code);
   h.flow.tapAdd();
   h.flow.chooseDate('');
   await h.settle();
-  h.now += 1000;
   h.events = [];
   h.flow.tapAdd();
   assert.deepEqual(h.events, [{ type: 'refused', name: 'Milk' }]);

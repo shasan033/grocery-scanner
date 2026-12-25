@@ -17,6 +17,7 @@ TypeScript with esbuild. No framework. `src/main.ts` is the composition root: it
 - `src/shared/` the event and command types between the add flow and the page. Types only.
 - `src/ui/` the Add button, the expiry chooser, hint, notices and toast. Each draws itself from the add flow's events and sends actions back. Never imports `sheet-api`.
 - `src/lib/` shared helpers (dates, DOM lookup).
+- `server/Api.gs` the Apps Script API that writes to the sheet. Pasted into the script by hand and redeployed by hand; it is not built or deployed by CI. Tested in `tests/server.test.ts` against the page's own request bodies.
 
 Each feature folder's `index.ts` is its only public entry point. Results are discriminated unions such as `{ ok: true }` or `{ ok: false, reason }`.
 

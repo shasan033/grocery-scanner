@@ -29,16 +29,18 @@ export type TransportReply =
 export interface Transport { post(url: string, body: string): Promise<TransportReply> }
 
 export type TestResult =
-  | { ok: true }
+  | { ok: true; ids: boolean }
   | { ok: false; reason: 'no-credentials' }
   | { ok: false; reason: 'network'; detail: string }
   | { ok: false; reason: 'forbidden' }
   | { ok: false; reason: 'not-api'; status: number; detail: string }
   | { ok: false; reason: 'server'; detail: string };
 
+// 'unconfirmed': every try with the same id ended without a reply, so the item may or may not be in the sheet.
 export type AddResult =
   | { ok: true }
   | { ok: false; reason: 'no-credentials' }
   | { ok: false; reason: 'network'; detail: string }
+  | { ok: false; reason: 'unconfirmed' }
   | { ok: false; reason: 'forbidden' }
   | { ok: false; reason: 'rejected'; detail: string };

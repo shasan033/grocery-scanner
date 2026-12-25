@@ -4,11 +4,9 @@ import { Scanner, createBarcodeDetector, openCamera } from './scanner/index.js';
 import { createOpenFoodFactsLookup } from './products/index.js';
 import { ConnectionSettings, LocalStorageStore, SettingsPanel } from './settings/index.js';
 import { FetchTransport, SheetApi } from './sheet-api/index.js';
-import { AddFlow, Cooldown } from './add/index.js';
+import { AddFlow } from './add/index.js';
 import { AddButton, ExpiryChips, Hint, Notices, Toast } from './ui/index.js';
 import { byId } from './lib/dom.js';
-
-const COOLDOWN_MS = 5000;   // the same barcode cannot be added twice within this time
 
 const toast = new Toast(byId('msg'));
 const store = new LocalStorageStore();
@@ -24,9 +22,9 @@ const flow = new AddFlow({
     status: code => products.status(code),
     product: code => products.product(code)
   },
-  inventory: { addItem: item => sheet.addItem(item) },
+  inventory: { addItem: (item, id) => sheet.addItem(item, id) },
   location: () => location.value,
-  cooldown: new Cooldown(() => Date.now(), COOLDOWN_MS),
+  newId: () => crypto.randomUUID(),
 });
 
 const panel = new SettingsPanel(byId('panel'), {
