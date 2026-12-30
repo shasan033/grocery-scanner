@@ -5,6 +5,7 @@ import { createOpenFoodFactsLookup } from './products/index.js';
 import { ConnectionSettings, LocalStorageStore, SettingsPanel } from './settings/index.js';
 import { FetchTransport, SheetApi } from './sheet-api/index.js';
 import { AddFlow } from './add/index.js';
+import { ModelDateReader, WorkerModelRunner } from './expiry/index.js';
 import { AddButton, ExpiryChips, Hint, Notices, Toast } from './ui/index.js';
 import { byId } from './lib/dom.js';
 
@@ -15,7 +16,13 @@ const sheet = new SheetApi(settings, new FetchTransport());
 const products = createOpenFoodFactsLookup();
 const location = byId<HTMLSelectElement>('location');
 
+// The date is read by the model in a worker. Without Worker support, releasing Add opens the date choice as before.
+const dateReader = typeof Worker === 'function'
+  ? new ModelDateReader(new WorkerModelRunner(new Worker(new URL('./expiry-worker.js', import.meta.url), { type: 'module' })))
+  : undefined;
+
 const flow = new AddFlow({
+  dateReader: dateReader,
   isConfigured: () => settings.get() !== null,
   products: {
     lookup: code => products.lookup(code),
@@ -25,7 +32,6 @@ const flow = new AddFlow({
   inventory: { addItem: (item, id) => sheet.addItem(item, id) },
   location: () => location.value,
   newId: () => crypto.randomUUID(),
-  // No date reader yet: the on-device model is not wired in. Until then, releasing Add opens the date choice.
 });
 
 const panel = new SettingsPanel(byId('panel'), {
