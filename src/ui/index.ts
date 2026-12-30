@@ -6,3 +6,8 @@ export { ExpiryChips } from './expiry-chips.js';
 export { Hint } from './hint.js';
 export { Notices } from './notices.js';
 export { Toast } from './toast.js';
+export { WaitingList } from './waiting-list.js';
+export { Chime, playBeep } from './chime.js';
+export { HandsFreeToggle } from './hands-free-toggle.js';
+export { BoxNote } from './box-note.js';
+export type { BoxLabel } from './box-note.js';

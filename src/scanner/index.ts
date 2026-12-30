@@ -46,9 +46,15 @@ export class Scanner {
   private readonly tracker = new TargetTracker(LOST_AFTER_MS);
   private readonly overlay: Overlay;
   private readonly onTap = (): void => { void refocus(this.cam?.track, this.handlers.onMessage); };
+  private label: { code: string; text: string } | null = null;
 
   constructor(private readonly deps: ScannerDeps, private readonly handlers: ScannerHandlers) {
     this.overlay = new Overlay(deps.canvas);
+  }
+
+  // The label drawn on the box of the barcode it names, such as 'need date'. null removes it.
+  setLabel(label: { code: string; text: string } | null): void {
+    this.label = label;
   }
 
   // Starts the camera and the detection loop.
@@ -84,7 +90,7 @@ export class Scanner {
       try {
         const found: Detection[] = await detector.detect(v);
         const t = pickTarget(found, v.videoWidth, v.videoHeight);
-        this.overlay.draw(found, v.videoWidth, v.videoHeight, t ? t.code : null);
+        this.overlay.draw(found, v.videoWidth, v.videoHeight, t ? t.code : null, this.label);
         const ev = this.tracker.observe(t, this.deps.now());
         if (ev.kind === 'target') this.handlers.onTarget(ev.target);
         else if (ev.kind === 'lost') this.handlers.onLost();

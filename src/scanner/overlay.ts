@@ -11,7 +11,7 @@ export class Overlay {
     this.ctx = ctx;
   }
 
-  draw(found: readonly Detection[], vw: number, vh: number, targetCode: string | null): void {
+  draw(found: readonly Detection[], vw: number, vh: number, targetCode: string | null, label: { code: string; text: string } | null): void {
     if (this.canvas.width !== window.innerWidth || this.canvas.height !== window.innerHeight) {
       this.canvas.width = window.innerWidth;
       this.canvas.height = window.innerHeight;
@@ -24,6 +24,11 @@ export class Overlay {
       this.ctx.lineWidth = isT ? 6 : 2;
       this.ctx.strokeStyle = isT ? '#34a853' : 'rgba(255,255,255,0.5)';
       this.ctx.strokeRect(p0[0], p0[1], p1[0] - p0[0], p1[1] - p0[1]);
+      if (isT && label && parseCode(f.rawValue).gtin === label.code) {
+        this.ctx.font = 'bold 18px system-ui, sans-serif';
+        this.ctx.fillStyle = '#34a853';
+        this.ctx.fillText(label.text, p0[0], Math.max(20, p0[1] - 8));
+      }
     }
   }
 

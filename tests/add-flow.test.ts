@@ -42,11 +42,12 @@ class Harness {
   holdSaves = false;
   private resolvers: ((r: InventoryResult) => void)[] = [];
   events: AddEvent[] = [];
+  handsFree: AddEvent[] = [];
   readonly flow: AddFlow;
 
   captures = 0;
 
-  constructor(reader?: ExpiryReader) {
+  constructor(reader?: ExpiryReader, handsFree = true) {
     this.flow = new AddFlow({
       dateReader: reader,
       isConfigured: () => this.configured,
@@ -66,7 +67,12 @@ class Harness {
       location: () => this.location,
       newId: () => 'id-' + (++this.idCount)
     });
-    this.flow.subscribe(e => this.events.push(e));
+    // Hands-free state events are kept apart, so the Add-button tests read only the events of the Add button.
+    if (handsFree) this.flow.setHandsFree(true);
+    this.flow.subscribe(e => {
+      if (e.type === 'current' || e.type === 'waiting' || e.type === 'hands-free') this.handsFree.push(e);
+      else this.events.push(e);
+    });
   }
 
   // Lets queued promises run and the lookup answer.
@@ -395,7 +401,7 @@ test('a release that comes while a frame is being read waits for it and keeps it
 test('the camera is copied only while Add is held, and one frame is read at a time', async () => {
   const reader = new FakeReader();
   const h = new Harness(reader);
-  await h.scan(MILK.code);
+  await h.scan(MILK.code, '2027-03-12');   // a date already known, so no hands-free read is running
   h.frame();
   assert.equal(h.captures, 0, 'no press, no copy');
 
@@ -451,4 +457,199 @@ test('without a date reader, a press and release is the old tap: the date choice
   h.flow.pressAdd();
   await h.flow.releaseAdd();
   assert.deepEqual(h.events, [{ type: 'chooser-opened', name: 'Milk', codeExpiry: '2027-03-12' }]);
+});
+
+// Hands-free: one item at a time. An item saves when the camera moves on, and an item without a date waits for one.
+test('a complete item saves when the next barcode comes into view, not before', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code, '2027-03-12');
+  assert.equal(h.sent.length, 0);
+  await h.scan(PASTA.code);
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0]?.barcode, MILK.code);
+  assert.equal(h.sent[0]?.expiry, '2027-03-12');
+});
+
+test('a complete item saves when nothing is in view any more', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code, '2027-03-12');
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 1);
+});
+
+test('a barcode that stays in view is added once', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code, '2027-03-12');
+  await h.scan(MILK.code, '2027-03-12');
+  await h.scan(MILK.code, '2027-03-12');
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 1);
+});
+
+test('an identical item is added again only after the first has left the view', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code, '2027-03-12');
+  h.flow.targetLost();
+  await h.settle();   // the first save finishes before the second can is seen
+  await h.scan(MILK.code, '2027-03-12');
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 2);
+});
+
+test('an item with no date waits in the list, and is not saved with a guessed date', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code);
+  await h.scan(PASTA.code);
+  assert.equal(h.sent.length, 0);
+  const last = h.handsFree[h.handsFree.length - 1];
+  assert.deepEqual(last, { type: 'waiting', items: [{ code: MILK.code, name: 'Milk' }] });
+});
+
+test('choosing a date for a waiting item saves it and empties the list', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code);
+  await h.scan(PASTA.code);
+  h.flow.chooseWaiting(MILK.code);
+  h.events = [];
+  h.flow.chooseDate('2027-05-01');
+  await h.settle();
+  assert.equal(h.sent[0]?.expiry, '2027-05-01');
+  assert.deepEqual(h.handsFree[h.handsFree.length - 1], { type: 'waiting', items: [] });
+});
+
+test('cancelling the date choice for a waiting item puts it back on the list', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code);
+  await h.scan(PASTA.code);
+  h.flow.chooseWaiting(MILK.code);
+  h.flow.cancel();
+  await h.settle();
+  assert.equal(h.sent.length, 0);
+  assert.deepEqual(h.handsFree[h.handsFree.length - 1], { type: 'waiting', items: [{ code: MILK.code, name: 'Milk' }] });
+});
+
+test('a waiting item whose save is not confirmed comes back with the same id when the same date is chosen', async () => {
+  const h = new Harness();
+  h.result = { ok: false, reason: 'unconfirmed' };
+  await h.scan(MILK.code);
+  await h.scan(PASTA.code);
+  h.flow.chooseWaiting(MILK.code);
+  h.flow.chooseDate('2027-05-01');
+  await h.settle();
+  h.flow.chooseWaiting(MILK.code);
+  h.flow.chooseDate('2027-05-01');
+  await h.settle();
+  assert.equal(h.ids.length, 2);
+  assert.equal(h.ids[0], h.ids[1]);
+});
+
+test('a date read from the camera completes a waiting item, which saves when the camera moves on', async () => {
+  const reader = new FakeReader();
+  const h = new Harness(reader);
+  await h.scan(MILK.code);
+  reader.answers.push({ date: '2027-06-01' });
+  h.frame();
+  await h.settle();
+  assert.equal(h.sent.length, 0);
+  await h.scan(PASTA.code);
+  assert.equal(h.sent[0]?.expiry, '2027-06-01');
+});
+
+test('a held Add on a barcode that is also the current item adds it once', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code, '2027-03-12');
+  h.tap();
+  h.flow.chooseDate('2027-03-12');
+  await h.settle();
+  await h.scan(PASTA.code);
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 1);
+});
+
+test('hands-free is off by default, so pointing the camera saves nothing', async () => {
+  const h = new Harness(undefined, false);
+  await h.scan(MILK.code, '2027-03-12');
+  await h.scan(PASTA.code, '2027-03-12');
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 0);
+});
+
+test('switching hands-free off saves a complete item and keeps the one that needs a date on the list', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code, '2027-03-12');
+  h.flow.setHandsFree(false);
+  await h.settle();
+  assert.equal(h.sent.length, 1);
+  h.flow.setHandsFree(true);
+  await h.scan(PASTA.code);
+  h.flow.setHandsFree(false);
+  await h.settle();
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.handsFree[h.handsFree.length - 1], { type: 'waiting', items: [{ code: PASTA.code, name: 'Pasta' }] });
+});
+
+test('an item whose barcode is turned over stays current until its date is read', async () => {
+  const reader = new FakeReader();
+  const h = new Harness(reader);
+  await h.scan(MILK.code);
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 0);
+  assert.deepEqual(h.handsFree[h.handsFree.length - 1], { type: 'current', view: { code: MILK.code, name: 'Milk', needsDate: true } });
+  reader.answers.push({ date: '2027-06-01' });
+  h.frame();
+  await h.settle();
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0]?.expiry, '2027-06-01');
+});
+
+test('the same barcode back in view after a turnover is the same item, not a second one', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code);
+  h.flow.targetLost();
+  await h.scan(MILK.code);
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 0);
+});
+
+test('a different barcode ends an item that is still missing its date, and it waits for one', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code);
+  h.flow.targetLost();
+  await h.scan(PASTA.code);
+  assert.equal(h.sent.length, 0);
+  assert.deepEqual(h.handsFree[h.handsFree.length - 1], { type: 'waiting', items: [{ code: MILK.code, name: 'Milk' }] });
+});
+
+test('cancelling the item on the camera drops it, and it is not added while it stays in view', async () => {
+  const h = new Harness();
+  await h.scan(MILK.code);
+  h.flow.cancel();
+  await h.scan(MILK.code);
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 0);
+});
+
+test('an incomplete reading, with no day or no year, is not used as the date', async () => {
+  const reader = new FakeReader();
+  const h = new Harness(reader);
+  await h.scan(MILK.code);
+  reader.answers.push({ date: '2027-06' }, { date: '2027' });
+  h.frame();
+  await h.settle();
+  h.frame();
+  await h.settle();
+  h.flow.targetLost();
+  await h.settle();
+  assert.equal(h.sent.length, 0);
+  assert.deepEqual(h.handsFree[h.handsFree.length - 1], { type: 'current', view: { code: MILK.code, name: 'Milk', needsDate: true } });
 });

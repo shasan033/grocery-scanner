@@ -17,8 +17,15 @@ export type SaveFailure =
   | { reason: 'forbidden' }
   | { reason: 'rejected'; detail: string };
 
+// The item the camera is on, in hands-free mode. needsDate: its date is still to be read or chosen.
+export interface CurrentView { code: string; name: string; needsDate: boolean }
+export interface WaitingView { code: string; name: string }
+
 export type AddEvent =
   | { type: 'target'; view: TargetView }
+  | { type: 'hands-free'; on: boolean }
+  | { type: 'current'; view: CurrentView | null }
+  | { type: 'waiting'; items: WaitingView[] }
   | { type: 'needs-settings'; at: 'start' | 'add' }
   | { type: 'refused'; name: string }
   | { type: 'scan-started'; name: string }
@@ -38,6 +45,10 @@ export interface AddCommands {
   abandonAdd(): void;
   chooseDate(expiry: string): void;
   cancel(): void;
+  // Opens the date choice for an item that was waiting for its date.
+  chooseWaiting(code: string): void;
+  // Hands-free adding is off unless the person switches it on.
+  setHandsFree(on: boolean): void;
   frameAvailable(capture: () => Frame): void;
 }
 

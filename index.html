@@ -10,7 +10,9 @@
   #ov { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   #top { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 8px; align-items: center; padding: 10px; background: linear-gradient(#000a, #0000); }
   #top select { font-size: 16px; padding: 6px; border-radius: 6px; }
-  #gear { margin-left: auto; font-size: 24px; background: none; border: 0; color: #fff; padding: 4px 10px; }
+  #handsFree { margin-left: auto; font-size: 15px; padding: 6px 10px; border: 0; border-radius: 8px; background: #5f6368; color: #fff; }
+  #handsFree.on { background: #1e8e3e; }
+  #gear { margin-left: 0; font-size: 24px; background: none; border: 0; color: #fff; padding: 4px 10px; }
   #msg { position: fixed; top: 64px; left: 10px; right: 10px; padding: 10px; border-radius: 8px; background: #000d; font-size: 17px; text-align: center; display: none; }
   #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; background: linear-gradient(#0000, #000d); }
   #hint { text-align: center; font-size: 15px; margin-bottom: 8px; color: #ddd; min-height: 20px; }
@@ -20,6 +22,8 @@
   #addBtn.ok { background: #1e8e3e; color: #fff; }
   #addBtn.scanning { background: #b06000; color: #fff; }
   #addBtn.fail { background: #c5221f; color: #fff; font-size: 20px; }
+  #waiting { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 8px; }
+  #waiting button { flex: 1 1 45%; min-height: 48px; font-size: 16px; border: 0; border-radius: 12px; background: #b06000; color: #fff; }
   #chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 8px; }
   #chips button { flex: 1 1 28%; min-height: 56px; font-size: 18px; border: 0; border-radius: 12px; background: #3c4043; color: #fff; }
   #chips button.code { background: #1e8e3e; }
@@ -41,12 +45,14 @@
 
 <div id="top">
   <select id="location"><option>Fridge</option><option>Freezer</option><option>Pantry</option><option>Other</option></select>
+  <button id="handsFree" class="toggle">Hands-free: off</button>
   <button id="gear" aria-label="Settings">&#9881;</button>
 </div>
 <div id="msg"></div>
 
 <div id="bottom">
   <div id="hint">Starting camera...</div>
+  <div id="waiting" class="hidden"></div>
   <div id="chips" class="hidden"></div>
   <button id="addBtn" disabled>Add</button>
 </div>
