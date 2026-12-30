@@ -10,7 +10,9 @@
   #ov { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   #top { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 8px; align-items: center; padding: 10px; background: linear-gradient(#000a, #0000); }
   #top select { font-size: 16px; padding: 6px; border-radius: 6px; }
-  #gear { margin-left: auto; font-size: 24px; background: none; border: 0; color: #fff; padding: 4px 10px; }
+  #handsFree { margin-left: auto; font-size: 15px; padding: 6px 10px; border: 0; border-radius: 8px; background: #5f6368; color: #fff; }
+  #handsFree.on { background: #1e8e3e; }
+  #gear { margin-left: 0; font-size: 24px; background: none; border: 0; color: #fff; padding: 4px 10px; }
   #msg { position: fixed; top: 64px; left: 10px; right: 10px; padding: 10px; border-radius: 8px; background: #000d; font-size: 17px; text-align: center; display: none; }
   #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; background: linear-gradient(#0000, #000d); }
   #hint { text-align: center; font-size: 15px; margin-bottom: 8px; color: #ddd; min-height: 20px; }
@@ -43,6 +45,7 @@
 
 <div id="top">
   <select id="location"><option>Fridge</option><option>Freezer</option><option>Pantry</option><option>Other</option></select>
+  <button id="handsFree" class="toggle">Hands-free: off</button>
   <button id="gear" aria-label="Settings">&#9881;</button>
 </div>
 <div id="msg"></div>

@@ -5,7 +5,7 @@ import { createOpenFoodFactsLookup } from './products/index.js';
 import { ConnectionSettings, LocalStorageStore, SettingsPanel } from './settings/index.js';
 import { FetchTransport, SheetApi } from './sheet-api/index.js';
 import { AddFlow } from './add/index.js';
-import { AddButton, Chime, ExpiryChips, Hint, Notices, Toast, WaitingList, playBeep } from './ui/index.js';
+import { AddButton, BoxNote, Chime, ExpiryChips, HandsFreeToggle, Hint, Notices, Toast, WaitingList, playBeep } from './ui/index.js';
 import { byId } from './lib/dom.js';
 
 const toast = new Toast(byId('msg'));
@@ -38,6 +38,7 @@ new AddButton(byId<HTMLButtonElement>('addBtn'), flow);
 new ExpiryChips(byId('chips'), flow);
 new WaitingList(byId('waiting'), flow);
 new Chime(playBeep, flow);
+new HandsFreeToggle(byId<HTMLButtonElement>('handsFree'), flow);
 const hint = new Hint(byId('hint'), flow);
 new Notices((text, ms) => toast.show(text, ms), flow, () => panel.open());
 
@@ -57,6 +58,7 @@ const scanner = new Scanner({
   onStatus: text => hint.set(text),
   onMessage: (text, ms) => toast.show(text, ms)
 });
+new BoxNote(flow, label => scanner.setLabel(label));
 void scanner.start();
 
 flow.start();

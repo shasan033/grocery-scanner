@@ -40,7 +40,7 @@ export class AddButton {
       case 'saved': this.flash('ok', '✓ ' + e.name.slice(0, 26), 1000); return;
       case 'save-failed': this.flash('fail', '✕ ' + failureText(e.failure), 4000); return;
       case 'needs-settings': return;   // the notice shows it; the button needs no change
-      case 'current': case 'waiting': return;   // hands-free: the hint and the waiting list show these
+      case 'current': case 'waiting': case 'hands-free': return;   // hands-free: the hint and the waiting list show these
       default: return e satisfies never;
     }
   }

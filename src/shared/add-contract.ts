@@ -23,6 +23,7 @@ export interface WaitingView { code: string; name: string }
 
 export type AddEvent =
   | { type: 'target'; view: TargetView }
+  | { type: 'hands-free'; on: boolean }
   | { type: 'current'; view: CurrentView | null }
   | { type: 'waiting'; items: WaitingView[] }
   | { type: 'needs-settings'; at: 'start' | 'add' }
@@ -46,6 +47,8 @@ export interface AddCommands {
   cancel(): void;
   // Opens the date choice for an item that was waiting for its date.
   chooseWaiting(code: string): void;
+  // Hands-free adding is off unless the person switches it on.
+  setHandsFree(on: boolean): void;
   frameAvailable(capture: () => Frame): void;
 }
 

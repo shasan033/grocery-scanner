@@ -40,11 +40,26 @@ export class HandsFree {
     return finished;
   }
 
-  // Nothing is in view for a moment. The current item is finished.
+  // Nothing is in view for a moment. A barcode whose date is still missing stays current: the date is often on
+  // another side of the item, and the person is looking for it. Anything else is finished.
   lost(): Item[] {
+    if (this.needingDate() !== null) return [];
     const finished = this.finish();
     this.done.clear();
     return finished;
+  }
+
+  // Hands-free is switched off: the current item is finished now.
+  stop(): Item[] {
+    return this.finish();
+  }
+
+  // The person cancelled the current item. It is not saved, and its barcode is not added again while it stays in view.
+  discard(): void {
+    const c = this.current;
+    if (!c) return;
+    this.current = null;
+    this.done.add(c.code);
   }
 
   // A barcode was added by holding Add. That add saves it, so hands-free must not add it again.

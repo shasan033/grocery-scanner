@@ -62,6 +62,8 @@ export class AddFlow implements AddCommands, AddEvents {
   // Barcodes with a save that has not finished, or whose outcome is unconfirmed. Each is refused until the page reloads.
   private readonly busy = new Set<string>();
   private readonly handsFree = new HandsFree();
+  // Off until the person switches it on: nothing is saved by just pointing the camera.
+  private handsFreeOn = false;
   // The last hands-free views sent, so an unchanged view is not sent again.
   private shownCurrent = '';
   private shownWaiting = '';
@@ -87,11 +89,19 @@ export class AddFlow implements AddCommands, AddEvents {
     this.handsFreeSeen(target);
   }
 
-  // Nothing is in view any more: the current hands-free item is finished, and saved if it is complete.
+  // Nothing is in view any more: a complete hands-free item is saved. One still missing its date stays current.
   targetLost(): void {
     this.target = null;
     this.publishTarget();
     this.saveAll(this.handsFree.lost());
+    this.publishHandsFree();
+  }
+
+  setHandsFree(on: boolean): void {
+    if (on === this.handsFreeOn) return;
+    this.handsFreeOn = on;
+    this.emit({ type: 'hands-free', on: on });
+    if (!on) this.saveAll(this.handsFree.stop());
     this.publishHandsFree();
   }
 
@@ -166,7 +176,10 @@ export class AddFlow implements AddCommands, AddEvents {
 
   cancel(): void {
     const c = this.chooser;
-    if (!c) return;
+    if (!c) {
+      if (this.handsFree.item()) { this.handsFree.discard(); this.publishHandsFree(); }
+      return;
+    }
     this.chooser = null;
     this.emit({ type: 'chooser-closed' });
     if (c.from) this.handsFree.restore(c.from);
@@ -176,12 +189,13 @@ export class AddFlow implements AddCommands, AddEvents {
   // Hands-free: a barcode with a found product starts as the current item. Its save waits until the camera moves on.
   private handsFreeSeen(target: Target): void {
     const product = this.deps.products.product(target.code);
-    if (!product || !this.deps.isConfigured() || this.busy.has(target.code)) return;
+    if (!this.handsFreeOn || !product || !this.deps.isConfigured() || this.busy.has(target.code)) return;
     this.saveAll(this.handsFree.seen(target.code, product, target.expiry || ''));
     this.publishHandsFree();
   }
 
   // A frame the reader cannot read is skipped; the newest good date stays. A date only counts while its press is still held.
+  // A partial reading (no day, or no year) is skipped too: the item keeps waiting for a full date rather than being saved with a guess.
   private async readDate(reader: ExpiryReader, h: Hold | null, needing: string | null, frame: Frame): Promise<void> {
     let found: string | null = null;
     try {
