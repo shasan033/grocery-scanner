@@ -1,8 +1,10 @@
-// The one Add button. It subscribes to the add flow and draws its own state; it sends a tap back to the flow.
-// Four things can show on it, in this order of priority:
+// The one Add button. It subscribes to the add flow and draws its own state; it sends presses and releases back to the flow.
+// Holding it reads the printed date; letting go saves the item (or opens the date choice when no date was read).
+// Five things can show on it, in this order of priority:
 //   1. the expiry chooser is open ("Choose a date above"),
-//   2. a request is in progress or just finished (flash: pending, ok, fail),
-//   3. the target barcode.
+//   2. a date is being read while Add is held ("Aim at the date", then the date read),
+//   3. a request is in progress or just finished (flash: pending, ok, fail),
+//   4. the target barcode.
 // A flash stays on the button even when the barcode leaves the view.
 import type { AddCommands, AddEvent, AddEvents, SaveFailure, TargetView } from '../shared/add-contract.js';
 
@@ -11,17 +13,26 @@ export type FlashKind = 'pending' | 'ok' | 'fail';
 export class AddButton {
   private base = { enabled: false, text: 'Add' };
   private waiting: string | null = null;   // text while the chooser is open
+  private scanning: { date: string | null } | null = null;
   private flashState: { kind: FlashKind; text: string; id: number } | null = null;
   private seq = 0;
 
-  constructor(private readonly el: HTMLButtonElement, flow: AddCommands & AddEvents) {
-    el.addEventListener('click', () => flow.tapAdd());
+  constructor(private readonly el: HTMLButtonElement, private readonly flow: AddCommands & AddEvents) {
+    el.addEventListener('pointerdown', e => { e.preventDefault(); flow.pressAdd(); });
+    el.addEventListener('pointerup', () => { void flow.releaseAdd(); });
+    el.addEventListener('pointercancel', () => flow.abandonAdd());
+    // Keyboard: Enter or Space holds, releasing the key lets go.
+    el.addEventListener('keydown', e => { if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) flow.pressAdd(); });
+    el.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') void flow.releaseAdd(); });
     flow.subscribe(e => this.onEvent(e));
   }
 
   private onEvent(e: AddEvent): void {
     switch (e.type) {
       case 'target': this.base = targetButton(e.view); this.render(); return;
+      case 'scan-started': this.scanning = { date: null }; this.render(); return;
+      case 'scan-read': if (this.scanning) this.scanning.date = e.date; this.render(); return;
+      case 'scan-ended': this.scanning = null; this.render(); return;
       case 'chooser-opened': this.waiting = 'Choose a date above'; this.render(); return;
       case 'chooser-closed': this.waiting = null; this.render(); return;
       case 'refused': this.flash('fail', 'Already added: ' + e.name.slice(0, 26), 2000); return;
@@ -47,12 +58,18 @@ export class AddButton {
 
   private render(): void {
     const el = this.el;
-    el.classList.remove('pending', 'ok', 'fail');
+    el.classList.remove('pending', 'ok', 'fail', 'scanning');
     if (this.waiting !== null) { el.disabled = true; el.textContent = this.waiting; return; }
+    if (this.scanning) {
+      el.classList.add('scanning');
+      el.textContent = this.scanning.date ? 'Date ' + this.scanning.date + ': let go to add' : 'Aim at the date...';
+      el.disabled = false;   // the press must stay live until it is released
+      return;
+    }
     if (this.flashState) {
       el.classList.add(this.flashState.kind);
       el.textContent = this.flashState.text;
-      el.disabled = false;   // a tap always starts a new add, so the next item can be taken while one saves
+      el.disabled = false;   // a press always starts a new add, so the next item can be taken while one saves
       return;
     }
     el.disabled = !this.base.enabled;
