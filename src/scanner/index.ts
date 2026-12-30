@@ -1,6 +1,7 @@
 // Public entry point of the scanner. Reads barcodes from the camera and reports the target.
 // It makes no network calls: product lookups belong to products/.
 import { openCamera, refocus } from './camera.js';
+import { grabFrame } from './frame.js';
 import type { CameraHandle, Notify } from './camera.js';
 import { Overlay } from './overlay.js';
 import type { Detector } from './detector.js';
@@ -8,6 +9,7 @@ import { pickTarget } from './target.js';
 import type { Detection } from './target.js';
 import { TargetTracker } from './tracker.js';
 import type { SeenTarget } from './tracker.js';
+import type { Frame } from '../shared/expiry-contract.js';
 
 export type { CameraHandle, Notify } from './camera.js';
 export type { Detector } from './detector.js';
@@ -21,6 +23,8 @@ const LOST_AFTER_MS = 800;     // a barcode must be out of view this long before
 export interface ScannerHandlers {
   onTarget(t: SeenTarget): void;
   onLost(): void;
+  // Called after each detection pass. The picture is copied only if the handler asks for it.
+  onFrame(capture: () => Frame): void;
   onStatus(text: string): void;
   onMessage: Notify;
 }
@@ -84,6 +88,7 @@ export class Scanner {
         const ev = this.tracker.observe(t, this.deps.now());
         if (ev.kind === 'target') this.handlers.onTarget(ev.target);
         else if (ev.kind === 'lost') this.handlers.onLost();
+        this.handlers.onFrame(() => grabFrame(v));
       } catch (e) { /* frame not ready */ }
     }
     this.deps.requestFrame(() => { void this.loop(detector); });

@@ -5,7 +5,7 @@ import { createOpenFoodFactsLookup } from './products/index.js';
 import { ConnectionSettings, LocalStorageStore, SettingsPanel } from './settings/index.js';
 import { FetchTransport, SheetApi } from './sheet-api/index.js';
 import { AddFlow } from './add/index.js';
-import { AddButton, ExpiryChips, Hint, Notices, Toast } from './ui/index.js';
+import { AddButton, Chime, ExpiryChips, Hint, Notices, Toast, WaitingList, playBeep } from './ui/index.js';
 import { byId } from './lib/dom.js';
 
 const toast = new Toast(byId('msg'));
@@ -25,6 +25,7 @@ const flow = new AddFlow({
   inventory: { addItem: (item, id) => sheet.addItem(item, id) },
   location: () => location.value,
   newId: () => crypto.randomUUID(),
+  // No date reader yet: the on-device model is not wired in. Until then, releasing Add opens the date choice.
 });
 
 const panel = new SettingsPanel(byId('panel'), {
@@ -35,6 +36,8 @@ const panel = new SettingsPanel(byId('panel'), {
 // Each piece draws itself from the flow and sends its actions back to it.
 new AddButton(byId<HTMLButtonElement>('addBtn'), flow);
 new ExpiryChips(byId('chips'), flow);
+new WaitingList(byId('waiting'), flow);
+new Chime(playBeep, flow);
 const hint = new Hint(byId('hint'), flow);
 new Notices((text, ms) => toast.show(text, ms), flow, () => panel.open());
 
@@ -50,6 +53,7 @@ const scanner = new Scanner({
 }, {
   onTarget: t => flow.targetSeen(t),
   onLost: () => flow.targetLost(),
+  onFrame: capture => flow.frameAvailable(capture),
   onStatus: text => hint.set(text),
   onMessage: (text, ms) => toast.show(text, ms)
 });

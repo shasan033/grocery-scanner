@@ -82,6 +82,12 @@ async function openPage() {
     sheetRequests,
     see: (value: string, format = 'ean_13') => { seen = { value, format }; },
     button: () => $('#addBtn') as HTMLButtonElement,
+    // A tap on Add: the finger goes down and up on the button.
+    tapAdd: () => {
+      const b = $('#addBtn');
+      b.dispatchEvent(new w.Event('pointerdown'));
+      b.dispatchEvent(new w.Event('pointerup'));
+    },
     chooseCodeDate: () => {
       const b = w.document.querySelector('#chips button.code') as HTMLButtonElement | null;
       if (!b) throw new Error('no chip for the code date');
@@ -96,7 +102,7 @@ test('scan, choose a date, add: the button shows the saved item', async () => {
   const page = await openPage();
   page.see(GS1_CODE, 'data_matrix');
   await until(() => !page.button().disabled);
-  page.button().click();
+  page.tapAdd();
   page.chooseCodeDate();
   await until(() => page.button().textContent === '✓ Milk');
   assert.equal(page.sheetRequests.length, 1);
