@@ -25,6 +25,7 @@ const flow = new AddFlow({
   inventory: { addItem: (item, id) => sheet.addItem(item, id) },
   location: () => location.value,
   newId: () => crypto.randomUUID(),
+  // No date reader yet: the on-device model is not wired in. Until then, releasing Add opens the date choice.
 });
 
 const panel = new SettingsPanel(byId('panel'), {
@@ -50,6 +51,7 @@ const scanner = new Scanner({
 }, {
   onTarget: t => flow.targetSeen(t),
   onLost: () => flow.targetLost(),
+  onFrame: capture => flow.frameAvailable(capture),
   onStatus: text => hint.set(text),
   onMessage: (text, ms) => toast.show(text, ms)
 });

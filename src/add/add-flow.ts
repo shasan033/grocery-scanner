@@ -1,8 +1,9 @@
-// The whole add flow: the barcode in view, the date choice and the save.
+// The whole add flow: the barcode in view, the date choice, the date read from the camera and the save.
 // Commands go in as methods; everything the page should show goes out as an AddEvent to subscribers.
 // It has no page, camera or network code, and no text for the page: events carry data and the page writes the words.
 
 import type { AddCommands, AddEvent, AddEvents, SaveFailure, TargetView } from '../shared/add-contract.js';
+import type { ExpiryReader, Frame } from '../shared/expiry-contract.js';
 
 export interface Nutrition {
   kcal: number | null; fat: number | null; satFat: number | null; carbs: number | null;
@@ -37,14 +38,23 @@ export interface AddDeps {
   inventory: { addItem(item: NewItem, id: string): Promise<InventoryResult> };
   location(): string;
   newId(): string;
+  // Reads the printed date from camera frames. Absent means no date can be read, and release opens the date choice.
+  dateReader?: ExpiryReader;
 }
 
 type Listener = (event: AddEvent) => void;
-interface Chooser { code: string; product: Product; codeExpiry: string }
+interface Chosen { code: string; product: Product; codeExpiry: string }
+// One press of Add, from finger down until release. latest is the newest date read while it is held.
+interface Hold extends Chosen { latest: string | null }
+
+const EXPIRY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export class AddFlow implements AddCommands, AddEvents {
   private target: Target | null = null;
-  private chooser: Chooser | null = null;
+  private chooser: Chosen | null = null;
+  private hold: Hold | null = null;
+  // The read that is running, if any. Only one frame is read at a time.
+  private reading: Promise<void> | null = null;
   private readonly listeners: Listener[] = [];
   // Barcodes with a save that has not finished, or whose outcome is unconfirmed. Each is refused until the page reloads.
   private readonly busy = new Set<string>();
@@ -74,19 +84,51 @@ export class AddFlow implements AddCommands, AddEvents {
     this.publishTarget();
   }
 
-  // Add was tapped: open the date choice for the barcode in view, unless it cannot be added now.
-  tapAdd(): void {
+  // Add went down. The barcode in view is held for this add; its date is read while the finger stays down.
+  pressAdd(): void {
+    if (this.hold) return;
     if (!this.deps.isConfigured()) { this.emit({ type: 'needs-settings', at: 'add' }); return; }
     if (!this.target) return;
     const code = this.target.code;
     const product = this.deps.products.product(code);
     if (!product) return;
     if (this.busy.has(code)) { this.emit({ type: 'refused', name: product.name }); return; }
-    this.chooser = { code: code, product: product, codeExpiry: this.target.expiry || '' };
-    this.emit({ type: 'chooser-opened', name: product.name, codeExpiry: this.chooser.codeExpiry });
+    this.hold = { code: code, product: product, codeExpiry: this.target.expiry || '', latest: null };
+    if (this.deps.dateReader) this.emit({ type: 'scan-started', name: product.name });
   }
 
-  // A date was chosen ('' for no date). The save runs on its own, so the next add can start while it is in progress.
+  // Add went up. With a date read, the item is saved with it. Without one, the date choice opens.
+  // The save runs on its own, so the next add can start while it is in progress.
+  async releaseAdd(): Promise<void> {
+    const h = this.hold;
+    if (!h) return;
+    if (this.reading) await this.reading;   // a frame that is being read still counts
+    this.hold = null;
+    if (this.deps.dateReader) this.emit({ type: 'scan-ended' });
+    if (h.latest) {
+      void this.save(h, h.latest, this.deps.newId());
+      return;
+    }
+    this.chooser = { code: h.code, product: h.product, codeExpiry: h.codeExpiry };
+    this.emit({ type: 'chooser-opened', name: h.product.name, codeExpiry: h.codeExpiry });
+  }
+
+  // The press was cancelled (for example the phone took the touch for scrolling): nothing is saved.
+  abandonAdd(): void {
+    if (!this.hold) return;
+    this.hold = null;
+    if (this.deps.dateReader) this.emit({ type: 'scan-ended' });
+  }
+
+  // The camera has a frame. It is captured and read only while Add is held and no other frame is being read.
+  frameAvailable(capture: () => Frame): void {
+    const reader = this.deps.dateReader;
+    const h = this.hold;
+    if (!reader || !h || this.reading) return;
+    this.reading = this.readDate(reader, h, capture()).finally(() => { this.reading = null; });
+  }
+
+  // A date was chosen ('' for no date).
   chooseDate(expiry: string): void {
     const c = this.chooser;
     if (!c) return;
@@ -101,7 +143,22 @@ export class AddFlow implements AddCommands, AddEvents {
     this.emit({ type: 'chooser-closed' });
   }
 
-  private async save(c: Chooser, expiry: string, id: string): Promise<void> {
+  // A frame the reader cannot read is skipped; the newest good date stays. A date only counts while its press is still held.
+  private async readDate(reader: ExpiryReader, h: Hold, frame: Frame): Promise<void> {
+    let found: string | null = null;
+    try {
+      const r = await reader.read(frame);
+      if (r && EXPIRY_PATTERN.test(r.date)) found = r.date;
+    } catch (e) {
+      return;
+    }
+    if (found && this.hold === h && found !== h.latest) {
+      h.latest = found;
+      this.emit({ type: 'scan-read', date: found });
+    }
+  }
+
+  private async save(c: Chosen, expiry: string, id: string): Promise<void> {
     this.busy.add(c.code);
     this.emit({ type: 'saving', name: c.product.name });
     const item: NewItem = {
